@@ -41,18 +41,33 @@ export const DEFAULT_SCENARIO = {
   tempSafetyMarginC: "10",
 };
 
+const THOUSANDS_DOT_RE = /^[+-]?[1-9]\d{0,2}(\.\d{3})+$/;
+
 export function parseUserNumber(raw, fieldName, lang = "tr") {
+  const tr = lang === "tr";
   const cleaned = String(raw ?? "").trim().replace(/\s+/g, "");
   if (!cleaned) {
-    throw new Error(lang === "tr" ? `${fieldName} boş bırakılamaz.` : `${fieldName} cannot be empty.`);
+    throw new Error(tr ? `${fieldName} boş bırakılamaz.` : `${fieldName} cannot be empty.`);
   }
-  const normalized = cleaned.includes(",") && !cleaned.includes(".")
-    ? cleaned.replace(",", ".")
-    : cleaned;
+  if (cleaned.includes(".") && cleaned.includes(",")) {
+    throw new Error(
+      tr
+        ? `${fieldName} için binlik ayırıcı kullanmayınız. Örneğin 1200 için '1200', ondalık için '12.5' veya '12,5' yazınız.`
+        : `Do not use thousands separators for ${fieldName}. Write '1200' for 1200, and '12.5' or '12,5' for decimals.`
+    );
+  }
+  if (THOUSANDS_DOT_RE.test(cleaned)) {
+    throw new Error(
+      tr
+        ? `${fieldName} için '${cleaned}' binlik ayırıcı gibi görünüyor. Lütfen binlik nokta kullanmadan yazınız (ör. 3500); ondalık ise virgül kullanınız (ör. 3,5).`
+        : `'${cleaned}' for ${fieldName} looks like a thousands separator. Please omit thousands dots (e.g. 3500) or use a comma for decimals (e.g. 3,5).`
+    );
+  }
+  const normalized = cleaned.replace(",", ".");
   const val = Number(normalized);
   if (!Number.isFinite(val)) {
     throw new Error(
-      lang === "tr"
+      tr
         ? `${fieldName} geçerli ve sonlu bir sayı olmalıdır.`
         : `${fieldName} must be a valid finite number.`
     );

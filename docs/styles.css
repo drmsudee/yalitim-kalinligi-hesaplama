@@ -119,12 +119,18 @@ body {
   align-items: start;
 }
 
+.container > section,
+.results-grid > div {
+  min-width: 0;
+}
+
 .card {
   background: var(--surface);
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 16px 18px;
   box-shadow: var(--shadow);
+  min-width: 0;
 }
 
 .card + .card {
@@ -308,6 +314,24 @@ body {
   height: 310px;
 }
 
+.chart-note {
+  display: none;
+  margin: 8px 0 0;
+  font-size: 0.78rem;
+  font-style: italic;
+  color: var(--slate-500);
+}
+
+.chart-note.visible {
+  display: block;
+}
+
+.table-scroll {
+  width: 100%;
+  overflow-x: auto;
+  -webkit-overflow-scrolling: touch;
+}
+
 #costChart {
   width: 100%;
   height: 100%;
@@ -430,11 +454,20 @@ body {
 }
 
 @media (max-width: 640px) {
+  .container {
+    padding: 14px 12px 28px;
+  }
+  .topbar {
+    padding: 14px 14px;
+  }
+  .card {
+    padding: 14px 13px;
+  }
   .results-grid {
     grid-template-columns: 1fr;
   }
   .field-grid {
-    grid-template-columns: 1fr 118px;
+    grid-template-columns: minmax(0, 1fr) 110px;
   }
   .kpi-grid {
     grid-template-columns: 1fr;

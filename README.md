@@ -29,7 +29,7 @@ A zero-dependency Python & Tkinter desktop application and reusable thermal engi
 
 ## Features
 
-- **Single & Double-Layer Optimization:** Finds the thickness (or thickness pair) minimizing the **Present Value (PV) of total lifetime cost** with 1 mm resolution, upper-bound warnings, and real **material temperature constraints** (including inter-layer interface temperature calculation for double-layer systems).
+- **Single & Double-Layer Optimization:** Finds the thickness (or thickness pair) minimizing the **Present Value (PV) of total lifetime cost** with 1 mm resolution, upper-bound warnings, and real **material temperature constraints** (including inter-layer interface temperature calculation, configurable **temperature safety margin**, and post-rounding commercial thickness thermal safety verification).
 - **Time Value of Money (PWF) & System Efficiency:** Accounts for real discount rate ($r$) via Present Worth Factor ($\text{PWF}$) and boiler efficiency / chiller COP ($\eta$, guarded against percentage input mistakes).
 - **Sensitivity Analysis (±20%):** Automatically evaluates how optimum thickness, present value of total cost, and payback respond when energy unit price shifts by -20% / Base / +20%.
 - **Engineering & Commercial Insights:** Computes bare-pipe vs. insulated heat transfer, annual energy savings (amount & %), simple payback, critical radius ($r_{\text{cr}}$), outer surface & interface temperatures, and per-layer commercial thickness recommendations.

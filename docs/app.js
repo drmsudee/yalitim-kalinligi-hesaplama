@@ -210,8 +210,9 @@ function applyLanguage(lang) {
     if (I18N[lang][key]) el.textContent = I18N[lang][key];
   });
   populateMaterialSelects();
-  if (lastResult) {
-    calculate();
+  const hasError = $("errorBanner").classList.contains("visible");
+  if (lastResult || hasError) {
+    calculate({ scrollToResults: false });
   } else {
     drawPlaceholder();
   }
@@ -249,6 +250,27 @@ function showError(msg) {
   }
 }
 
+function resetResultsDisplay() {
+  lastResult = null;
+  lastChartState = null;
+  $("kpiOptimumVal").textContent = "—";
+  $("kpiOptimumSub").textContent = "—";
+  $("kpiCommVal").textContent = "—";
+  $("kpiCommSub").textContent = "—";
+  $("kpiSavingsVal").textContent = "—";
+  $("kpiSavingsSub").textContent = "—";
+  $("kpiPaybackVal").textContent = "—";
+  $("kpiPaybackSub").textContent = "—";
+  $("chartTitle").textContent = I18N[currentLang].chartCardTitle;
+  $("chartNote").textContent = "";
+  $("chartNote").classList.remove("visible");
+  $("chartTooltip").style.display = "none";
+  $("detailList").innerHTML = "";
+  $("sensBody").innerHTML = "";
+  $("warningsBox").classList.remove("visible");
+  drawPlaceholder();
+}
+
 function loadExample() {
   showError("");
   for (const key of FIELD_IDS) {
@@ -258,7 +280,7 @@ function loadExample() {
   $("material2").selectedIndex = 0;
   $("useSecondLayer").checked = false;
   updateSecondLayerState();
-  calculate();
+  calculate({ scrollToResults: false });
 }
 
 function clearAll() {
@@ -270,20 +292,7 @@ function clearAll() {
   $("material2").selectedIndex = 0;
   $("useSecondLayer").checked = false;
   updateSecondLayerState();
-  lastResult = null;
-  lastChartState = null;
-  $("kpiOptimumVal").textContent = "—";
-  $("kpiOptimumSub").textContent = "—";
-  $("kpiCommVal").textContent = "—";
-  $("kpiCommSub").textContent = "—";
-  $("kpiSavingsVal").textContent = "—";
-  $("kpiSavingsSub").textContent = "—";
-  $("kpiPaybackVal").textContent = "—";
-  $("kpiPaybackSub").textContent = "—";
-  $("detailList").innerHTML = "";
-  $("sensBody").innerHTML = "";
-  $("warningsBox").classList.remove("visible");
-  drawPlaceholder();
+  resetResultsDisplay();
 }
 
 function getSelectedMaterialLimits(selId) {
@@ -293,7 +302,7 @@ function getSelectedMaterialLimits(selId) {
   return { min: mat.minTemp, max: mat.maxTemp };
 }
 
-function calculate() {
+function calculate({ scrollToResults = false } = {}) {
   showError("");
   const t = I18N[currentLang];
   try {
@@ -340,7 +349,11 @@ function calculate() {
     lastResult = res;
     renderResults(res, sens, doubleLayer, params);
     drawChart(res);
+    if (scrollToResults && window.innerWidth <= 1060) {
+      $("resultsSection").scrollIntoView({ behavior: "smooth", block: "start" });
+    }
   } catch (err) {
+    resetResultsDisplay();
     showError(err instanceof Error ? err.message : String(err));
   }
 }
@@ -456,9 +469,9 @@ function drawChart(res, hoverIdx = null) {
   ctx.fillStyle = "#ffffff";
   ctx.fillRect(0, 0, w, h);
 
-  const padLeft = 72;
-  const padRight = 22;
-  const padTop = 36;
+  const padLeft = w < 440 ? 58 : 72;
+  const padRight = 18;
+  const padTop = 32;
   const padBottom = 46;
   const plotW = Math.max(w - padLeft - padRight, 100);
   const plotH = Math.max(h - padTop - padBottom, 80);
@@ -483,11 +496,13 @@ function drawChart(res, hoverIdx = null) {
 
   lastChartState = { visible, viewMaxMm, maxY, padLeft, padTop, plotW, plotH, toX, toY };
 
+  const noteEl = $("chartNote");
   if (isClipped) {
-    ctx.fillStyle = "#7b8794";
-    ctx.font = "italic 11px Inter, Segoe UI, sans-serif";
-    ctx.textAlign = "left";
-    ctx.fillText(t.chartClippedNote, padLeft, 16);
+    noteEl.textContent = t.chartClippedNote;
+    noteEl.classList.add("visible");
+  } else {
+    noteEl.textContent = "";
+    noteEl.classList.remove("visible");
   }
 
   // Grid & Y ticks
@@ -643,13 +658,13 @@ function drawChart(res, hoverIdx = null) {
   }
 }
 
-function handleChartHover(ev) {
+function handleChartPointer(clientX, clientY) {
   if (!lastResult || !lastChartState) return;
   const canvas = $("costChart");
   const tooltip = $("chartTooltip");
   const rect = canvas.getBoundingClientRect();
-  const mx = ev.clientX - rect.left;
-  const my = ev.clientY - rect.top;
+  const mx = clientX - rect.left;
+  const my = clientY - rect.top;
   const { visible, padLeft, padTop, plotW, plotH, viewMaxMm } = lastChartState;
 
   if (mx < padLeft || mx > padLeft + plotW || my < padTop || my > padTop + plotH) {
@@ -679,9 +694,19 @@ function handleChartHover(ev) {
     `${t.legendEnergy}: ${fmtNum(p.energyCost, 0)} TL<br>` +
     `${t.legendInvest}: ${fmtNum(p.investmentCost, 0)} TL`;
   tooltip.style.display = "block";
-  const left = mx > rect.width * 0.65 ? mx - tooltip.offsetWidth - 12 : mx + 12;
+  const left = mx > rect.width * 0.6 ? mx - tooltip.offsetWidth - 12 : mx + 12;
   tooltip.style.left = `${Math.max(8, left)}px`;
   tooltip.style.top = `${Math.max(8, my - 20)}px`;
+}
+
+function handleChartHover(ev) {
+  handleChartPointer(ev.clientX, ev.clientY);
+}
+
+function handleChartTouch(ev) {
+  if (!ev.touches || !ev.touches.length) return;
+  const touch = ev.touches[0];
+  handleChartPointer(touch.clientX, touch.clientY);
 }
 
 function exportCsv() {
@@ -715,16 +740,27 @@ document.querySelectorAll(".lang-btn").forEach((btn) => {
 $("material1").addEventListener("change", () => applyMaterial(1));
 $("material2").addEventListener("change", () => applyMaterial(2));
 $("useSecondLayer").addEventListener("change", updateSecondLayerState);
-$("btnCalc").addEventListener("click", calculate);
+$("btnCalc").addEventListener("click", () => calculate({ scrollToResults: true }));
 $("btnExample").addEventListener("click", loadExample);
 $("btnCsv").addEventListener("click", exportCsv);
 $("btnClear").addEventListener("click", clearAll);
+
+for (const id of FIELD_IDS) {
+  $(id).addEventListener("keydown", (ev) => {
+    if (ev.key === "Enter") {
+      ev.preventDefault();
+      calculate({ scrollToResults: true });
+    }
+  });
+}
 
 $("costChart").addEventListener("mousemove", handleChartHover);
 $("costChart").addEventListener("mouseleave", () => {
   $("chartTooltip").style.display = "none";
   if (lastResult) drawChart(lastResult, null);
 });
+$("costChart").addEventListener("touchstart", handleChartTouch, { passive: true });
+$("costChart").addEventListener("touchmove", handleChartTouch, { passive: true });
 
 window.addEventListener("resize", () => {
   if (lastResult) drawChart(lastResult);

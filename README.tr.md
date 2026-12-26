@@ -29,7 +29,7 @@ Silindirik boru sistemlerinde toplam ömür boyu maliyeti (enerji kaybı/kazanc�
 
 ## Özellikler
 
-- **Tek ve Çift Katmanlı Optimizasyon:** Proje ömrü boyunca **toplam maliyetin bugünkü değerini** en aza indiren yalıtım kalınlığını 1 mm hassasiyetle bulur; çift katmanda katmanlar arası arayüz sıcaklığını ($T_{\text{arayüz}}$) hesaplayarak malzeme sıcaklık sınırlarını doğrudan optimizasyona dahil eder.
+- **Tek ve Çift Katmanlı Optimizasyon:** Proje ömrü boyunca **toplam maliyetin bugünkü değerini** en aza indiren yalıtım kalınlığını 1 mm hassasiyetle bulur; çift katmanda katmanlar arası arayüz sıcaklığını ($T_{\text{arayüz}}$) hesaplayarak malzeme sıcaklık sınırlarını, ayarlanabilir **sıcaklık güvenlik payını** ve **ticari kalınlığa yuvarlama sonrası sıcaklık güvenliğini** doğrudan doğrular.
 - **Paranın Zaman Değeri (PWF) ve Sistem Verimi:** Reel iskonto oranı ($r$) ile Bugünkü Değer Faktörü ($\text{PWF}$) ve kazan verimi / soğutma COP ($\eta$, yüzde girişine karşı korumalı) hesabını içerir.
 - **Duyarlılık Analizi (±%20):** Enerji birim fiyatı -%20 / Baz / +%20 değiştiğinde optimum kalınlık, toplam maliyetin bugünkü değeri ve geri ödeme süresinin nasıl değiştiğini otomatik tablo hâlinde sunar.
 - **Mühendislik ve Ticari Öneriler:** Yalıtımsız duruma göre ısı transferi, yıllık tasarruf (TL ve %), basit geri ödeme süresi, kritik yarıçap ($r_{\text{cr}}$), dış yüzey / arayüz sıcaklığı ve katman bazlı ticari kalınlık önerisi.

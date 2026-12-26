@@ -259,6 +259,7 @@ class YalitimProgrami:
 
         self._stil_ayarla()
         self._arayuz_olustur()
+        self.root.bind("<Return>", lambda _e: self.hesapla())
 
     def _stil_ayarla(self) -> None:
         style = ttk.Style(self.root)
