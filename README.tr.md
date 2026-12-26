@@ -25,12 +25,12 @@ Silindirik boru sistemlerinde toplam ömür boyu maliyeti (enerji kaybı/kazanc�
 
 ## Özellikler
 
-- **Tek ve Çift Katmanlı Optimizasyon:** Proje ömrü boyunca toplam maliyeti en aza indiren yalıtım kalınlığını (veya kalınlık çiftini) 1 mm hassasiyetle bulur.
-- **Sıcak ve Soğuk Hat Desteği:** Hem ısı kaybı ($T_i > T_o$) hem de soğutma hatlarındaki ısı kazancı ($T_i < T_o$) senaryolarını doğru hesaplar.
-- **Mühendislik ve Ekonomi Çıktıları:** Yalıtımsız duruma göre ısı transferi karşılaştırması, yıllık enerji tasarrufu (TL ve %), basit geri ödeme süresi ve kritik yalıtım yarıçapı ($r_{\text{cr}}$) analizi sunar.
-- **Dahili Kalınlık–Maliyet Grafiği:** Ekstra paket kurmadan enerji maliyeti, yatırım maliyeti, toplam maliyet eğrisi ve optimum noktayı görselleştirir.
-- **Hazır Malzeme & Örnek Senaryo:** Taş yünü, cam yünü, poliüretan köpük, elastomerik kauçuk ve kalsiyum silikat hazır değerleri ile tek tıkla örnek senaryo doldurma.
-- **CSV Dışa Aktarım:** Tüm kalınlık–maliyet eğrisini Excel veya Python’da incelemek üzere `.csv` olarak kaydeder.
+- **Tek ve Çift Katmanlı Optimizasyon:** Proje ömrü boyunca toplam Net Bugünkü Değer (NPV) maliyetini en aza indiren yalıtım kalınlığını 1 mm hassasiyetle bulur ve üst sınır uyarıları verir.
+- **Paranın Zaman Değeri (PWF) ve Sistem Verimi:** Reel iskonto oranı ($r$) ile Bugünkü Değer Faktörü ($\text{PWF}$) ve kazan verimi / soğutma COP ($\eta$) hesabını içerir.
+- **Duyarlılık Analizi (±%20):** Enerji birim fiyatı -%20 / Baz / +%20 değiştiğinde optimum kalınlık, toplam NPV maliyeti ve geri ödeme süresinin nasıl değiştiğini otomatik tablo hâlinde sunar.
+- **Mühendislik ve Ticari Öneriler:** Yalıtımsız duruma göre ısı transferi, yıllık tasarruf (TL ve %), basit geri ödeme süresi, kritik yarıçap ($r_{\text{cr}}$), malzeme sıcaklık sınırı uyarısı ve en yakın ticari kalınlık önerisi.
+- **Sıcak ve Soğuk Hat Desteği:** Hem ısı kaybı ($T_i > T_o$) hem ısı kazancı ($T_i < T_o$) senaryolarını destekler; mutlak sıfır, `NaN`/`Inf` ve binlik nokta giriş hatalarını engeller.
+- **Dahili Maliyet Eğrisi ve CSV Dışa Aktarım:** Harici kütüphane gerektirmeden temiz eksen kırpmalı grafik çizer ve eğriyi `.csv` olarak kaydeder.
 
 ---
 
@@ -48,11 +48,22 @@ $$
 Q = \frac{|T_i - T_o|}{R_{\text{toplam}}}, \qquad r_{\text{cr}} = \frac{k_{\text{dış}}}{h_o}
 $$
 
-Optimizasyon, $N$ yıllık proje ömrü boyunca toplam maliyeti minimize eder:
+Optimizasyon, $N$ yıllık proje ömrü, reel iskonto oranı $r$ ve kazan verimi / COP değeri $\eta$ için toplam Net Bugünkü Değer (NPV) maliyetini minimize eder:
 
 $$
-C_{\text{toplam}} = N \cdot \left(\frac{Q \cdot t_{\text{yıl}}}{1000} \cdot P_{\text{enerji}}\right) + \sum_{j} \pi (r_{j,\text{dış}}^2 - r_{j,\text{iç}}^2) L \cdot c_j
+\text{PWF} = \begin{cases} N & r = 0 \\ \dfrac{1 - (1 + r)^{-N}}{r} & r > 0 \end{cases}, \qquad
+C_{\text{toplam}} = \text{PWF} \cdot \left(\frac{Q / \eta \cdot t_{\text{yıl}}}{1000} \cdot P_{\text{enerji}}\right) + \sum_{j} \pi (r_{j,\text{dış}}^2 - r_{j,\text{iç}}^2) L \cdot c_j
 $$
+
+---
+
+## Varsayımlar ve Sınırlamalar
+
+Modelin şeffaf ve güvenilir yorumlanabilmesi için aşağıdaki kabuller dikkate alınmalıdır:
+
+- **Yalnızca malzeme hacmi maliyeti:** Yatırım maliyeti hacimsel birim fiyat ($\text{TL/m}^3 \times V$) üzerinden hesaplanır; işçilik, sac/PVC kaplama ve bakım giderleri hariçtir. Bu nedenle basit geri ödeme süresi iyimser bir alt sınır olarak değerlendirilmelidir.
+- **Kararlı rejim ve sabit katsayılar:** Isı iletkenliği ($k$) ve taşınım katsayıları ($h_i, h_o$) sıcaklıktan bağımsız sabit kabul edilir; dış yüzey ışınım etkisi $h_o$ içinde varsayılır.
+- **Soğuk hat yoğuşma kontrolü:** Soğuk hatlarda ($T_i < T_o$) model yalnızca ekonomik optimizasyon yapar; çiğ noktası / yüzey yoğuşması kontrolü ayrıca değerlendirilmelidir.
 
 ---
 

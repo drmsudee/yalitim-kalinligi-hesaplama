@@ -25,12 +25,12 @@ A zero-dependency Python & Tkinter desktop application and reusable thermal engi
 
 ## Features
 
-- **Single & Double-Layer Optimization:** Finds the thickness (or thickness pair) minimizing total cost over the project lifetime with 1 mm resolution.
-- **Hot & Cold Pipe Support:** Handles both heat loss ($T_i > T_o$) and heat gain ($T_i < T_o$) scenarios accurately.
-- **Economic & Thermal Insights:** Computes bare-pipe vs. insulated heat transfer, annual energy savings (amount & %), simple payback period, and critical radius of insulation ($r_{\text{cr}}$).
-- **Interactive Cost–Thickness Curve:** Built-in vector chart displaying lifetime energy cost, investment cost, total cost U-curve, and optimum point — with **zero external libraries**.
-- **Material Presets & Example Scenario:** Quick presets for Rockwool, Glass Wool, PUR Foam, Elastomeric Rubber, and Calcium Silicate, plus one-click sample inputs.
-- **CSV Export:** Export the full thickness–cost curve to CSV for further analysis in Excel or Python.
+- **Single & Double-Layer Optimization:** Finds the thickness (or thickness pair) minimizing total lifetime Net Present Value (NPV) cost with 1 mm resolution and upper-bound warnings.
+- **Time Value of Money (PWF) & System Efficiency:** Accounts for real discount rate ($r$) via Present Worth Factor ($\text{PWF}$) and boiler efficiency / chiller COP ($\eta$).
+- **Sensitivity Analysis (±20%):** Automatically evaluates how optimum thickness, total NPV cost, and payback respond when energy unit price shifts by -20% / Base / +20%.
+- **Engineering & Commercial Insights:** Computes bare-pipe vs. insulated heat transfer, annual energy savings (amount & %), simple payback, critical radius ($r_{\text{cr}}$), material temperature limit warnings, and nearest commercial pipe insulation thickness.
+- **Hot & Cold Pipe Support:** Handles both heat loss ($T_i > T_o$) and heat gain ($T_i < T_o$) with absolute-zero and `NaN`/`Inf` validation.
+- **Interactive Cost–Thickness Curve & CSV Export:** Built-in vector chart with clean axis clipping and one-click CSV export — with **zero external libraries**.
 
 ---
 
@@ -48,11 +48,22 @@ $$
 Q = \frac{|T_i - T_o|}{R_{\text{total}}}, \qquad r_{\text{cr}} = \frac{k_{\text{outer}}}{h_o}
 $$
 
-The optimization minimizes the total cost over a project lifetime of $N$ years:
+The optimization minimizes total Net Present Value (NPV) cost over a project lifetime of $N$ years with real discount rate $r$ and system efficiency / COP $\eta$:
 
 $$
-C_{\text{total}} = N \cdot \left(\frac{Q \cdot t_{\text{year}}}{1000} \cdot P_{\text{energy}}\right) + \sum_{j} \pi (r_{j,\text{out}}^2 - r_{j,\text{in}}^2) L \cdot c_j
+\text{PWF} = \begin{cases} N & \text{if } r = 0 \\ \dfrac{1 - (1 + r)^{-N}}{r} & \text{if } r > 0 \end{cases}, \qquad
+C_{\text{total}} = \text{PWF} \cdot \left(\frac{Q / \eta \cdot t_{\text{year}}}{1000} \cdot P_{\text{energy}}\right) + \sum_{j} \pi (r_{j,\text{out}}^2 - r_{j,\text{in}}^2) L \cdot c_j
 $$
+
+---
+
+## Assumptions & Limitations
+
+To keep the engineering model transparent, note the following simplifying assumptions:
+
+- **Material-only investment cost:** Insulation investment is modeled volumetrically ($\text{TL/m}^3 \times V$); installation labor, jacketing/cladding, and maintenance costs are not included, so reported payback periods represent an optimistic lower bound.
+- **Steady-state 1D radial conduction:** Thermal conductivities ($k$) and convection coefficients ($h_i, h_o$) are treated as constant over temperature; outer radiation is assumed lumped into $h_o$.
+- **Cold-pipe condensation:** For cold lines ($T_i < T_o$), the optimizer minimizes economic cost only and does **not** perform dew-point / surface condensation thickness checks (which often govern cold-pipe sizing in practice).
 
 ---
 

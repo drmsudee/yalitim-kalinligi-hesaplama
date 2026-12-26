@@ -4,7 +4,7 @@ build-backend = "setuptools.build_meta"
 
 [project]
 name = "yalitim-kalinligi-hesaplama"
-version = "2.0.0"
+version = "2.1.0"
 description = "Cylindrical pipe optimum thermal insulation thickness calculator and cost optimizer."
 readme = "README.md"
 license = { text = "MIT" }

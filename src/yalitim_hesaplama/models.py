@@ -1,8 +1,16 @@
-"""Veri modelleri: girdi parametreleri ve optimizasyon çıktıları."""
+"""Veri modelleri: girdi parametreleri, duyarlılık satırları ve optimizasyon çıktıları."""
 
 from __future__ import annotations
 
+import math
 from dataclasses import dataclass, field
+
+ABSOLUTE_ZERO_C = -273.15
+
+
+def _ensure_finite(name: str, value: float) -> None:
+    if not math.isfinite(value):
+        raise ValueError(f"{name} geçerli ve sonlu bir sayı olmalıdır.")
 
 
 @dataclass(frozen=True)
@@ -22,6 +30,8 @@ class PipeParameters:
     energy_unit_price_per_kwh: float
     annual_operating_hours: float
     project_lifetime_years: float = 1.0
+    discount_rate_percent: float = 0.0
+    system_efficiency: float = 1.0
     layer2_conductivity_w_mk: float | None = None
     layer2_unit_cost_per_m3: float | None = None
 
@@ -35,11 +45,34 @@ class PipeParameters:
 
     def validate(self, require_second_layer: bool = False) -> None:
         """Tüm fiziksel ve ekonomik sınır koşullarını doğrular."""
+        required_fields = (
+            ("Boru iç çapı", self.inner_diameter_mm),
+            ("Boru dış çapı", self.outer_diameter_mm),
+            ("Boru uzunluğu", self.pipe_length_m),
+            ("İç akışkan sıcaklığı", self.inner_temp_c),
+            ("Dış ortam sıcaklığı", self.outer_temp_c),
+            ("İç taşınım katsayısı", self.inner_convection_w_m2k),
+            ("Dış taşınım katsayısı", self.outer_convection_w_m2k),
+            ("Boru ısı iletkenliği", self.pipe_conductivity_w_mk),
+            ("1. katman ısı iletkenliği", self.layer1_conductivity_w_mk),
+            ("1. katman birim maliyeti", self.layer1_unit_cost_per_m3),
+            ("Enerji birim fiyatı", self.energy_unit_price_per_kwh),
+            ("Yıllık çalışma süresi", self.annual_operating_hours),
+            ("Proje ömrü", self.project_lifetime_years),
+            ("Reel iskonto oranı", self.discount_rate_percent),
+            ("Sistem verimi / COP", self.system_efficiency),
+        )
+        for field_name, val in required_fields:
+            _ensure_finite(field_name, val)
+
         if self.inner_diameter_mm <= 0 or self.outer_diameter_mm <= 0 or self.pipe_length_m <= 0:
             raise ValueError("Çap ve uzunluk değerleri sıfırdan büyük olmalıdır.")
 
         if self.outer_diameter_mm <= self.inner_diameter_mm:
             raise ValueError("Boru dış çapı, boru iç çapından büyük olmalıdır.")
+
+        if self.inner_temp_c < ABSOLUTE_ZERO_C or self.outer_temp_c < ABSOLUTE_ZERO_C:
+            raise ValueError("Sıcaklık değerleri mutlak sıfırdan (-273.15 °C) düşük olamaz.")
 
         if (
             self.inner_convection_w_m2k <= 0
@@ -58,9 +91,17 @@ class PipeParameters:
         if self.project_lifetime_years <= 0:
             raise ValueError("Proje ömrü sıfırdan büyük olmalıdır.")
 
+        if self.discount_rate_percent < 0:
+            raise ValueError("Reel iskonto oranı negatif olamaz.")
+
+        if self.system_efficiency <= 0:
+            raise ValueError("Sistem verimi / COP sıfırdan büyük olmalıdır.")
+
         if require_second_layer:
             if self.layer2_conductivity_w_mk is None or self.layer2_unit_cost_per_m3 is None:
                 raise ValueError("2. katman ısı iletkenliği ve birim maliyeti girilmelidir.")
+            _ensure_finite("2. katman ısı iletkenliği", self.layer2_conductivity_w_mk)
+            _ensure_finite("2. katman birim maliyeti", self.layer2_unit_cost_per_m3)
             if self.layer2_conductivity_w_mk <= 0:
                 raise ValueError("2. katman ısı iletkenliği sıfırdan büyük olmalıdır.")
             if self.layer2_unit_cost_per_m3 < 0:
@@ -78,6 +119,18 @@ class CostPoint:
 
 
 @dataclass(frozen=True)
+class SensitivityRow:
+    """Enerji fiyatı duyarlılık analizi senaryo satırı."""
+
+    label: str
+    price_multiplier: float
+    energy_unit_price: float
+    optimum_total_mm: float
+    total_cost: float
+    payback_years: float | None
+
+
+@dataclass(frozen=True)
 class OptimizationResult:
     """Optimum yalıtım analizi sonuçları."""
 
@@ -92,6 +145,11 @@ class OptimizationResult:
     total_cost: float
     critical_radius_m: float
     project_lifetime_years: float
+    pwf: float
+    recommended_commercial_mm: int
+    commercial_recommendation_text: str
+    hit_upper_bound: bool = False
+    warnings: list[str] = field(default_factory=list)
     cost_curve: list[CostPoint] = field(default_factory=list)
 
     @property

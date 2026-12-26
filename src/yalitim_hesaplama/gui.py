@@ -3,19 +3,58 @@
 from __future__ import annotations
 
 import csv
+import math
+import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .materials import DEFAULT_SCENARIO, INSULATION_MATERIALS
-from .models import OptimizationResult, PipeParameters
-from .thermal import optimize_double_layer, optimize_single_layer
+from .models import OptimizationResult, PipeParameters, SensitivityRow
+from .thermal import optimize_double_layer, optimize_single_layer, run_sensitivity_analysis
+
+_THOUSANDS_DOT_RE = re.compile(r"^[+-]?[1-9]\d{0,2}(\.\d{3})+$")
+
+
+def parse_user_number(raw_text: str, field_name: str) -> float:
+    """Kullanıcı girdisini doğrular; binlik nokta (1.200) ve NaN/Inf girişlerini engeller."""
+    cleaned = raw_text.strip()
+    if cleaned == "":
+        raise ValueError(f"{field_name} boş bırakılamaz.")
+
+    if "." in cleaned and "," in cleaned:
+        raise ValueError(
+            f"{field_name} için binlik ayırıcı kullanmayınız. "
+            "Örneğin 1200 için '1200', ondalık için '12.5' veya '12,5' yazınız."
+        )
+
+    if _THOUSANDS_DOT_RE.match(cleaned):
+        raise ValueError(
+            f"{field_name} için '{cleaned}' binlik ayırıcı gibi görünüyor. "
+            "Lütfen binlik nokta kullanmadan yazınız (ör. 1200); ondalık ise virgül kullanınız (ör. 1,2)."
+        )
+
+    normalized = cleaned.replace(",", ".")
+    try:
+        value = float(normalized)
+    except ValueError as exc:
+        raise ValueError(f"{field_name} için geçerli bir sayı giriniz.") from exc
+
+    if not math.isfinite(value):
+        raise ValueError(f"{field_name} geçerli ve sonlu bir sayı olmalıdır.")
+    return value
 
 
 class CostCurveCanvas(tk.Canvas):
-    """Bağımlılıksız, vektörel kalınlık-maliyet eğrisi grafiği."""
+    """Bağımlılıksız, vektörel kalınlık-maliyet eğrisi grafiği (kırpma düzeltmeli)."""
 
     def __init__(self, master: tk.Widget, **kwargs: object) -> None:
-        super().__init__(master, bg="#ffffff", highlightthickness=1, highlightbackground="#d9e2ec", **kwargs)
+        super().__init__(
+            master,
+            bg="#ffffff",
+            highlightthickness=1,
+            highlightbackground="#d9e2ec",
+            **kwargs,
+        )
         self._last_result: OptimizationResult | None = None
         self.bind("<Configure>", self._on_resize)
         self.draw_placeholder()
@@ -51,44 +90,51 @@ class CostCurveCanvas(tk.Canvas):
         w = max(self.winfo_width(), 460)
         h = max(self.winfo_height(), 250)
 
-        pad_left = 72
+        pad_left = 74
         pad_right = 24
-        pad_top = 42
+        pad_top = 44
         pad_bottom = 44
         plot_w = max(w - pad_left - pad_right, 100)
         plot_h = max(h - pad_top - pad_bottom, 80)
 
         opt_mm = result.total_thickness_m * 1000.0
         max_x_mm = max(points[-1].thickness_mm, 1.0)
-        # Görsel netlik için x eksenini optimumun en az 2.5 katına veya en fazla tüm aralığa odakla
-        view_max_mm = min(max_x_mm, max(opt_mm * 2.8, 120.0))
+        view_max_mm = min(max_x_mm, max(opt_mm * 2.5, 120.0))
         visible = [p for p in points if p.thickness_mm <= view_max_mm]
         if len(visible) < 2:
             visible = points
             view_max_mm = max_x_mm
 
-        # Y ekseninde 0 mm'deki çok yüksek çıplak boru maliyetini kırpmak için üst sınır belirle
         sorted_totals = sorted(p.total_cost for p in visible)
-        p95 = sorted_totals[min(len(sorted_totals) - 1, int(len(sorted_totals) * 0.92))]
-        max_y = max(p95 * 1.15, result.total_cost * 2.2, 1.0)
+        p90 = sorted_totals[min(len(sorted_totals) - 1, int(len(sorted_totals) * 0.90))]
+        raw_max_y = max(p.total_cost for p in visible)
+        max_y = min(raw_max_y * 1.05, max(p90 * 1.15, result.total_cost * 2.3, 1.0))
+        is_clipped = raw_max_y > max_y * 1.01
 
         def to_xy(x_mm: float, y_val: float) -> tuple[float, float]:
             px = pad_left + (x_mm / view_max_mm) * plot_w
-            clamped_y = min(max(y_val, 0.0), max_y)
-            py = pad_top + plot_h - (clamped_y / max_y) * plot_h
+            py = pad_top + plot_h - (y_val / max_y) * plot_h
             return px, py
 
-        # Başlık
+        title_text = f"Maliyet – Kalınlık Analizi ({result.project_lifetime_years:g} Yıl, PWF={result.pwf:.2f})"
         self.create_text(
             pad_left,
             14,
             anchor="w",
-            text=f"Maliyet – Kalınlık Analizi ({result.project_lifetime_years:g} Yıllık Ömür)",
+            text=title_text,
             fill="#102a43",
-            font=("Segoe UI", 10, "bold"),
+            font=("Segoe UI", 9, "bold"),
         )
+        if is_clipped:
+            self.create_text(
+                pad_left,
+                30,
+                anchor="w",
+                text="Not: Çıplak boru maliyeti yüksek olduğundan Y ekseni optimum bölgeye odaklanmıştır.",
+                fill="#7b8794",
+                font=("Segoe UI", 7, "italic"),
+            )
 
-        # Yatay ızgara çizgileri ve Y etiketleri
         y_ticks = 4
         for i in range(y_ticks + 1):
             frac = i / y_ticks
@@ -98,7 +144,6 @@ class CostCurveCanvas(tk.Canvas):
             label = f"{y_val:,.0f}".replace(",", ".")
             self.create_text(pad_left - 8, py, anchor="e", text=label, fill="#486581", font=("Segoe UI", 8))
 
-        # Dikey ızgara ve X etiketleri (cm)
         x_ticks = 5
         for i in range(x_ticks + 1):
             frac = i / x_ticks
@@ -113,9 +158,15 @@ class CostCurveCanvas(tk.Canvas):
                 font=("Segoe UI", 8),
             )
 
-        # Eksen çizgileri
         self.create_line(pad_left, pad_top, pad_left, pad_top + plot_h, fill="#9fb3c8", width=1.5)
-        self.create_line(pad_left, pad_top + plot_h, pad_left + plot_w, pad_top + plot_h, fill="#9fb3c8", width=1.5)
+        self.create_line(
+            pad_left,
+            pad_top + plot_h,
+            pad_left + plot_w,
+            pad_top + plot_h,
+            fill="#9fb3c8",
+            width=1.5,
+        )
 
         self.create_text(
             pad_left + plot_w / 2,
@@ -132,26 +183,73 @@ class CostCurveCanvas(tk.Canvas):
             font=("Segoe UI", 8, "bold"),
         )
 
-        # Eğrileri çiz
-        def draw_series(values: list[tuple[float, float]], color: str, width: float, dash: tuple[int, ...] | None = None) -> None:
-            coords: list[float] = []
-            for x_mm, y_val in values:
-                px, py = to_xy(x_mm, y_val)
-                coords.extend((px, py))
-            if len(coords) >= 4:
-                kwargs = {"fill": color, "width": width, "smooth": False}
+        def draw_clipped_series(
+            values: list[tuple[float, float]],
+            color: str,
+            width: float,
+            dash: tuple[int, ...] | None = None,
+        ) -> None:
+            """Y > max_y olan segmentleri düz tavan yapmadan tam kesişimden keserek çizer."""
+            segments: list[list[float]] = []
+            current: list[float] = []
+
+            for i in range(len(values) - 1):
+                x0, y0 = values[i]
+                x1, y1 = values[i + 1]
+
+                if y0 > max_y and y1 > max_y:
+                    if len(current) >= 4:
+                        segments.append(current)
+                    current = []
+                    continue
+
+                sx0, sy0, sx1, sy1 = x0, y0, x1, y1
+                if sy0 > max_y and sy1 <= max_y:
+                    t = (max_y - sy0) / (sy1 - sy0)
+                    sx0 = x0 + t * (x1 - x0)
+                    sy0 = max_y
+                    if len(current) >= 4:
+                        segments.append(current)
+                    current = list(to_xy(sx0, sy0))
+                    current.extend(to_xy(sx1, sy1))
+                elif sy0 <= max_y and sy1 > max_y:
+                    t = (max_y - sy0) / (sy1 - sy0)
+                    sx1 = x0 + t * (x1 - x0)
+                    sy1 = max_y
+                    if not current:
+                        current = list(to_xy(sx0, sy0))
+                    current.extend(to_xy(sx1, sy1))
+                    segments.append(current)
+                    current = []
+                else:
+                    if not current:
+                        current = list(to_xy(sx0, sy0))
+                    current.extend(to_xy(sx1, sy1))
+
+            if len(current) >= 4:
+                segments.append(current)
+
+            for coords in segments:
+                line_kwargs: dict[str, object] = {"fill": color, "width": width, "smooth": False}
                 if dash:
-                    kwargs["dash"] = dash
-                self.create_line(*coords, **kwargs)
+                    line_kwargs["dash"] = dash
+                self.create_line(*coords, **line_kwargs)
 
-        draw_series([(p.thickness_mm, p.energy_cost) for p in visible], "#e67e22", 1.8, dash=(4, 2))
-        draw_series([(p.thickness_mm, p.investment_cost) for p in visible], "#2ecc71", 1.8, dash=(4, 2))
-        draw_series([(p.thickness_mm, p.total_cost) for p in visible], "#1f6feb", 2.6)
+        draw_clipped_series([(p.thickness_mm, p.energy_cost) for p in visible], "#e67e22", 1.8, dash=(4, 2))
+        draw_clipped_series([(p.thickness_mm, p.investment_cost) for p in visible], "#2ecc71", 1.8, dash=(4, 2))
+        draw_clipped_series([(p.thickness_mm, p.total_cost) for p in visible], "#1f6feb", 2.6)
 
-        # Optimum noktayı işaretle
-        opt_px, opt_py = to_xy(opt_mm, result.total_cost)
+        opt_px, opt_py = to_xy(opt_mm, min(result.total_cost, max_y))
         self.create_line(opt_px, pad_top, opt_px, pad_top + plot_h, fill="#d64545", dash=(3, 3), width=1.2)
-        self.create_oval(opt_px - 5, opt_py - 5, opt_px + 5, opt_py + 5, fill="#d64545", outline="#ffffff", width=1.5)
+        self.create_oval(
+            opt_px - 5,
+            opt_py - 5,
+            opt_px + 5,
+            opt_py + 5,
+            fill="#d64545",
+            outline="#ffffff",
+            width=1.5,
+        )
         label_anchor = "w" if opt_px < pad_left + plot_w * 0.65 else "e"
         label_dx = 8 if label_anchor == "w" else -8
         self.create_text(
@@ -163,7 +261,6 @@ class CostCurveCanvas(tk.Canvas):
             font=("Segoe UI", 8, "bold"),
         )
 
-        # Lejant (sağ üstte, çakışmasız)
         legend_items = [
             ("Toplam", "#1f6feb"),
             ("Enerji", "#e67e22"),
@@ -183,9 +280,9 @@ class YalitimProgrami:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("Optimum Yalıtım Kalınlığı Hesaplama Programı v2.0")
-        self.root.geometry("1240x835")
-        self.root.minsize(1080, 760)
+        self.root.title("Optimum Yalıtım Kalınlığı Hesaplama Programı v2.1")
+        self.root.geometry("1260x865")
+        self.root.minsize(1100, 790)
         self.root.configure(bg="#f4f7fb")
 
         self.girdiler: dict[str, ttk.Entry] = {}
@@ -203,7 +300,7 @@ class YalitimProgrami:
                 break
 
         style.configure("TFrame", background="#f4f7fb")
-        style.configure("Card.TLabelframe", background="#ffffff", padding=12)
+        style.configure("Card.TLabelframe", background="#ffffff", padding=10)
         style.configure(
             "Card.TLabelframe.Label",
             background="#ffffff",
@@ -212,8 +309,13 @@ class YalitimProgrami:
         )
         style.configure("Field.TLabel", background="#ffffff", foreground="#334e68", font=("Segoe UI", 9))
         style.configure("Primary.TButton", font=("Segoe UI", 10, "bold"), padding=(14, 7))
-        style.configure("Secondary.TButton", font=("Segoe UI", 9), padding=(12, 7))
-        style.configure("Card.TCheckbutton", background="#ffffff", foreground="#102a43", font=("Segoe UI", 9, "bold"))
+        style.configure("Secondary.TButton", font=("Segoe UI", 9), padding=(10, 7))
+        style.configure(
+            "Card.TCheckbutton",
+            background="#ffffff",
+            foreground="#102a43",
+            font=("Segoe UI", 9, "bold"),
+        )
 
     def _giris_ekle(self, ebeveyn: ttk.Widget, metin: str, anahtar: str, satir: int) -> None:
         etiket = ttk.Label(ebeveyn, text=metin, style="Field.TLabel")
@@ -224,39 +326,36 @@ class YalitimProgrami:
         self.girdiler[anahtar] = kutu
 
     def _arayuz_olustur(self) -> None:
-        # Üst başlık barı
-        ust_bar = tk.Frame(self.root, bg="#102a43", padx=20, pady=12)
+        ust_bar = tk.Frame(self.root, bg="#102a43", padx=20, pady=10)
         ust_bar.pack(fill="x")
 
         tk.Label(
             ust_bar,
             text="Optimum Yalıtım Kalınlığı Hesaplama Programı",
-            font=("Segoe UI", 15, "bold"),
+            font=("Segoe UI", 14, "bold"),
             bg="#102a43",
             fg="#ffffff",
         ).pack(anchor="w")
 
         tk.Label(
             ust_bar,
-            text="Silindirik boru sistemleri için tek ve çift katmanlı ısıl ve ekonomik yalıtım optimizasyonu",
+            text="Silindirik boru sistemleri için NPV, verim/COP ve duyarlılık analizli yalıtım optimizasyonu",
             font=("Segoe UI", 9),
             bg="#102a43",
             fg="#bcccdc",
         ).pack(anchor="w", pady=(2, 0))
 
-        # Ana gövde
-        ana = ttk.Frame(self.root, padding=14)
+        ana = ttk.Frame(self.root, padding=12)
         ana.pack(fill="both", expand=True)
         ana.columnconfigure(0, weight=0)
         ana.columnconfigure(1, weight=1)
         ana.rowconfigure(0, weight=1)
 
-        # Sol sütun: Girdi formları
         sol_panel = ttk.Frame(ana)
         sol_panel.grid(row=0, column=0, sticky="ns", padx=(0, 14))
 
         boru_kart = ttk.LabelFrame(sol_panel, text="Boru ve Çevre Parametreleri", style="Card.TLabelframe")
-        boru_kart.pack(fill="x", pady=(0, 10))
+        boru_kart.pack(fill="x", pady=(0, 8))
         boru_kart.columnconfigure(1, weight=1)
 
         self._giris_ekle(boru_kart, "Boru iç çapı (mm):", "boru_ic_cap", 0)
@@ -273,7 +372,7 @@ class YalitimProgrami:
         yalitim_kart.columnconfigure(1, weight=1)
 
         ttk.Label(yalitim_kart, text="1. katman hazır malzeme:", style="Field.TLabel").grid(
-            row=0, column=0, sticky="w", padx=(2, 10), pady=4
+            row=0, column=0, sticky="w", padx=(2, 10), pady=2
         )
         self.malzeme1_combo = ttk.Combobox(
             yalitim_kart,
@@ -282,7 +381,7 @@ class YalitimProgrami:
             width=22,
         )
         self.malzeme1_combo.current(0)
-        self.malzeme1_combo.grid(row=0, column=1, sticky="ew", padx=2, pady=4)
+        self.malzeme1_combo.grid(row=0, column=1, sticky="ew", padx=2, pady=2)
         self.malzeme1_combo.bind("<<ComboboxSelected>>", lambda _e: self._malzeme_uygula(1))
 
         self._giris_ekle(yalitim_kart, "1. katman ısı iletkenliği (W/mK):", "birinci_katman_isi_iletkenligi", 1)
@@ -295,10 +394,10 @@ class YalitimProgrami:
             command=self.ikinci_katman_durumu_guncelle,
             style="Card.TCheckbutton",
         )
-        ikinci_kutu.grid(row=3, column=0, columnspan=2, sticky="w", pady=(8, 4))
+        ikinci_kutu.grid(row=3, column=0, columnspan=2, sticky="w", pady=(6, 3))
 
         ttk.Label(yalitim_kart, text="2. katman hazır malzeme:", style="Field.TLabel").grid(
-            row=4, column=0, sticky="w", padx=(2, 10), pady=4
+            row=4, column=0, sticky="w", padx=(2, 10), pady=2
         )
         self.malzeme2_combo = ttk.Combobox(
             yalitim_kart,
@@ -307,7 +406,7 @@ class YalitimProgrami:
             width=22,
         )
         self.malzeme2_combo.current(0)
-        self.malzeme2_combo.grid(row=4, column=1, sticky="ew", padx=2, pady=4)
+        self.malzeme2_combo.grid(row=4, column=1, sticky="ew", padx=2, pady=2)
         self.malzeme2_combo.bind("<<ComboboxSelected>>", lambda _e: self._malzeme_uygula(2))
 
         self._giris_ekle(yalitim_kart, "2. katman ısı iletkenliği (W/mK):", "ikinci_katman_isi_iletkenligi", 5)
@@ -315,10 +414,11 @@ class YalitimProgrami:
         self._giris_ekle(yalitim_kart, "Enerji birim fiyatı (TL/kWh):", "enerji_fiyati", 7)
         self._giris_ekle(yalitim_kart, "Yıllık çalışma süresi (saat/yıl):", "yillik_calisma_suresi", 8)
         self._giris_ekle(yalitim_kart, "Proje / yalıtım ömrü (yıl):", "proje_omru", 9)
+        self._giris_ekle(yalitim_kart, "Reel iskonto oranı (%):", "iskonto_orani", 10)
+        self._giris_ekle(yalitim_kart, "Sistem verimi (η) / COP:", "sistem_verimi", 11)
 
-        # Aksiyon butonları
         buton_bar = ttk.Frame(sol_panel)
-        buton_bar.pack(fill="x", pady=(12, 0))
+        buton_bar.pack(fill="x", pady=(10, 0))
 
         ttk.Button(buton_bar, text="HESAPLA", style="Primary.TButton", command=self.hesapla).pack(
             side="left", expand=True, fill="x", padx=(0, 6)
@@ -331,26 +431,29 @@ class YalitimProgrami:
         )
         ttk.Button(buton_bar, text="Temizle", style="Secondary.TButton", command=self.temizle).pack(side="left")
 
-        # Sağ sütun: Sonuçlar + Grafik
         sag_panel = ttk.Frame(ana)
         sag_panel.grid(row=0, column=1, sticky="nsew")
-        sag_panel.rowconfigure(0, weight=1)
-        sag_panel.rowconfigure(1, weight=1)
+        sag_panel.rowconfigure(0, weight=5)
+        sag_panel.rowconfigure(1, weight=4)
         sag_panel.columnconfigure(0, weight=1)
 
-        sonuc_kart = ttk.LabelFrame(sag_panel, text="Optimizasyon Sonuçları", style="Card.TLabelframe")
-        sonuc_kart.grid(row=0, column=0, sticky="nsew", pady=(0, 10))
+        sonuc_kart = ttk.LabelFrame(
+            sag_panel,
+            text="Optimizasyon Sonuçları ve Duyarlılık Analizi",
+            style="Card.TLabelframe",
+        )
+        sonuc_kart.grid(row=0, column=0, sticky="nsew", pady=(0, 8))
         sonuc_kart.rowconfigure(0, weight=1)
         sonuc_kart.columnconfigure(0, weight=1)
 
         self.sonuc_alani = tk.Text(
             sonuc_kart,
-            font=("Consolas", 10),
+            font=("Consolas", 9),
             bg="#f8fafc",
             fg="#102a43",
             relief="flat",
             padx=12,
-            pady=10,
+            pady=8,
             wrap="word",
         )
         self.sonuc_alani.grid(row=0, column=0, sticky="nsew")
@@ -360,7 +463,7 @@ class YalitimProgrami:
         grafik_kart.rowconfigure(0, weight=1)
         grafik_kart.columnconfigure(0, weight=1)
 
-        self.grafik = CostCurveCanvas(grafik_kart, height=260)
+        self.grafik = CostCurveCanvas(grafik_kart, height=265)
         self.grafik.grid(row=0, column=0, sticky="nsew")
 
         self.ikinci_katman_durumu_guncelle()
@@ -387,13 +490,7 @@ class YalitimProgrami:
         self.malzeme2_combo.config(state="readonly" if aktif else "disabled")
 
     def sayi_al(self, anahtar: str, alan_adi: str) -> float:
-        ham = self.girdiler[anahtar].get().strip().replace(",", ".")
-        if ham == "":
-            raise ValueError(f"{alan_adi} boş bırakılamaz.")
-        try:
-            return float(ham)
-        except ValueError as exc:
-            raise ValueError(f"{alan_adi} için geçerli bir sayı giriniz.") from exc
+        return parse_user_number(self.girdiler[anahtar].get(), alan_adi)
 
     def ornek_doldur(self) -> None:
         self.temizle()
@@ -420,6 +517,21 @@ class YalitimProgrami:
         self.grafik.draw_placeholder()
         self.son_sonuc = None
 
+    def _malzeme_sicaklik_uyarilari(self, params: PipeParameters, ikinci_aktif: bool) -> list[str]:
+        uyarilar: list[str] = []
+        idx1 = self.malzeme1_combo.current()
+        if idx1 > 0:
+            msg = INSULATION_MATERIALS[idx1].check_temperature_range(params.inner_temp_c, params.outer_temp_c)
+            if msg:
+                uyarilar.append(f"1. Katman: {msg}")
+        if ikinci_aktif:
+            idx2 = self.malzeme2_combo.current()
+            if idx2 > 0:
+                msg = INSULATION_MATERIALS[idx2].check_temperature_range(params.inner_temp_c, params.outer_temp_c)
+                if msg:
+                    uyarilar.append(f"2. Katman: {msg}")
+        return uyarilar
+
     def hesapla(self) -> None:
         try:
             ikinci_aktif = self.ikinci_katman_kullan.get()
@@ -432,11 +544,15 @@ class YalitimProgrami:
                 inner_convection_w_m2k=self.sayi_al("ic_tasinim_katsayisi", "İç taşınım katsayısı"),
                 outer_convection_w_m2k=self.sayi_al("dis_tasinim_katsayisi", "Dış taşınım katsayısı"),
                 pipe_conductivity_w_mk=self.sayi_al("boru_isi_iletkenligi", "Boru ısı iletkenliği"),
-                layer1_conductivity_w_mk=self.sayi_al("birinci_katman_isi_iletkenligi", "1. katman ısı iletkenliği"),
+                layer1_conductivity_w_mk=self.sayi_al(
+                    "birinci_katman_isi_iletkenligi", "1. katman ısı iletkenliği"
+                ),
                 layer1_unit_cost_per_m3=self.sayi_al("birinci_katman_maliyeti", "1. katman birim maliyeti"),
                 energy_unit_price_per_kwh=self.sayi_al("enerji_fiyati", "Enerji birim fiyatı"),
                 annual_operating_hours=self.sayi_al("yillik_calisma_suresi", "Yıllık çalışma süresi"),
                 project_lifetime_years=self.sayi_al("proje_omru", "Proje ömrü"),
+                discount_rate_percent=self.sayi_al("iskonto_orani", "Reel iskonto oranı"),
+                system_efficiency=self.sayi_al("sistem_verimi", "Sistem verimi / COP"),
                 layer2_conductivity_w_mk=(
                     self.sayi_al("ikinci_katman_isi_iletkenligi", "2. katman ısı iletkenliği")
                     if ikinci_aktif
@@ -450,16 +566,27 @@ class YalitimProgrami:
             )
 
             sonuc = optimize_double_layer(params) if ikinci_aktif else optimize_single_layer(params)
+            duyarlilik = run_sensitivity_analysis(params, double_layer=ikinci_aktif)
+            tum_uyarilar = list(sonuc.warnings) + self._malzeme_sicaklik_uyarilari(params, ikinci_aktif)
+
             self.son_sonuc = sonuc
-            self._sonuclari_yazdir(sonuc, ikinci_aktif, params.inner_temp_c < params.outer_temp_c)
+            self._sonuclari_yazdir(sonuc, duyarlilik, tum_uyarilar, ikinci_aktif, params)
             self.grafik.plot(sonuc)
 
         except Exception as hata:
             messagebox.showerror("Girdi / Hesaplama Hatası", str(hata))
 
-    def _sonuclari_yazdir(self, sonuc: OptimizationResult, cift_katman: bool, soguk_hat: bool) -> None:
+    def _sonuclari_yazdir(
+        self,
+        sonuc: OptimizationResult,
+        duyarlilik: list[SensitivityRow],
+        uyarilar: list[str],
+        cift_katman: bool,
+        params: PipeParameters,
+    ) -> None:
         self.sonuc_alani.delete("1.0", tk.END)
         mod_baslik = "İKİ KATMANLI OPTİMİZASYON SONUÇLARI" if cift_katman else "TEK KATMANLI OPTİMİZASYON SONUÇLARI"
+        soguk_hat = params.inner_temp_c < params.outer_temp_c
         isi_etiketi = "Isı kazancı (soğuk hat)" if soguk_hat else "Isı kaybı (sıcak hat)"
 
         geri_odeme = (
@@ -468,34 +595,56 @@ class YalitimProgrami:
             else "Tasarruf yok"
         )
 
+        t1_cm = sonuc.layer1_thickness_m * 100
+        t1_mm = sonuc.layer1_thickness_m * 1000
         satirlar = [
             f"=== {mod_baslik} ===",
-            "",
-            f"Optimum 1. katman kalınlığı  : {sonuc.layer1_thickness_m * 100:.2f} cm ({sonuc.layer1_thickness_m * 1000:.0f} mm)",
+            f"Optimum 1. katman kalınlığı  : {t1_cm:.2f} cm ({t1_mm:.0f} mm)",
         ]
         if cift_katman:
-            satirlar.append(
-                f"Optimum 2. katman kalınlığı  : {sonuc.layer2_thickness_m * 100:.2f} cm ({sonuc.layer2_thickness_m * 1000:.0f} mm)"
-            )
-            satirlar.append(
-                f"Toplam yalıtım kalınlığı     : {sonuc.total_thickness_m * 100:.2f} cm ({sonuc.total_thickness_m * 1000:.0f} mm)"
-            )
+            t2_cm = sonuc.layer2_thickness_m * 100
+            t2_mm = sonuc.layer2_thickness_m * 1000
+            tot_cm = sonuc.total_thickness_m * 100
+            tot_mm = sonuc.total_thickness_m * 1000
+            satirlar.append(f"Optimum 2. katman kalınlığı  : {t2_cm:.2f} cm ({t2_mm:.0f} mm)")
+            satirlar.append(f"Toplam teorik kalınlık       : {tot_cm:.2f} cm ({tot_mm:.0f} mm)")
 
         satirlar.extend(
             [
+                f"Önerilen ticari kalınlık     : {sonuc.commercial_recommendation_text}",
                 f"Kritik yalıtım yarıçapı      : {sonuc.critical_radius_m * 1000:.2f} mm",
                 "",
-                f"{isi_etiketi:<29}: {sonuc.heat_transfer_w:,.2f} W  (Yalıtımsız: {sonuc.bare_heat_transfer_w:,.2f} W)",
-                f"Yıllık enerji maliyeti       : {sonuc.annual_energy_cost:,.2f} TL/yıl",
-                f"Yalıtımsız enerji maliyeti   : {sonuc.bare_annual_energy_cost:,.2f} TL/yıl",
+                f"{isi_etiketi:<29}: {sonuc.heat_transfer_w:,.2f} W  "
+                f"(Yalıtımsız: {sonuc.bare_heat_transfer_w:,.2f} W)",
+                f"Yıllık enerji maliyeti       : {sonuc.annual_energy_cost:,.2f} TL/yıl  "
+                f"(η/COP={params.system_efficiency:g})",
                 f"Yıllık enerji tasarrufu      : {sonuc.annual_savings:,.2f} TL/yıl (%{sonuc.savings_percent:.1f})",
+                f"NPV Enerji ({sonuc.project_lifetime_years:g} yıl, PWF={sonuc.pwf:.2f}) : "
+                f"{sonuc.lifetime_energy_cost:,.2f} TL",
+                f"Yalıtım yatırım maliyeti*    : {sonuc.investment_cost:,.2f} TL",
+                f"Toplam NPV maliyeti          : {sonuc.total_cost:,.2f} TL",
+                f"Basit geri ödeme süresi*     : {geri_odeme}",
                 "",
-                f"Ömür boyu enerji ({sonuc.project_lifetime_years:g} yıl)     : {sonuc.lifetime_energy_cost:,.2f} TL",
-                f"Yalıtım yatırım maliyeti     : {sonuc.investment_cost:,.2f} TL",
-                f"Toplam ömür boyu maliyet     : {sonuc.total_cost:,.2f} TL",
-                f"Basit geri ödeme süresi      : {geri_odeme}",
+                "--- DUYARLILIK ANALİZİ (Enerji Fiyatı ±%20) ---",
+                f"{'Senaryo':<14} {'Fiyat (TL/kWh)':>14} {'Optimum':>10} {'Toplam NPV':>15} {'Geri Ödeme':>12}",
             ]
         )
+
+        for row in duyarlilik:
+            pb = f"{row.payback_years:.2f} yıl" if row.payback_years is not None else "-"
+            satirlar.append(
+                f"{row.label:<14} {row.energy_unit_price:>14.2f} {row.optimum_total_mm:>7.0f} mm "
+                f"{row.total_cost:>12,.0f} TL {pb:>12}"
+            )
+
+        if uyarilar:
+            satirlar.append("")
+            satirlar.append("--- UYARILAR ---")
+            for u in uyarilar:
+                satirlar.append(f"! {u}")
+
+        satirlar.append("")
+        satirlar.append("* Yatırım maliyeti yalnızca malzeme hacmini kapsar (işçilik ve kaplama hariçtir).")
 
         self.sonuc_alani.insert(tk.END, "\n".join(satirlar))
 
@@ -515,9 +664,23 @@ class YalitimProgrami:
 
         with open(dosya_yolu, "w", newline="", encoding="utf-8") as f:
             yazici = csv.writer(f)
-            yazici.writerow(["kalinlik_mm", "omur_boyu_enerji_maliyeti_tl", "yatirim_maliyeti_tl", "toplam_maliyet_tl"])
+            yazici.writerow(
+                [
+                    "kalinlik_mm",
+                    "npv_enerji_maliyeti_tl",
+                    "yatirim_maliyeti_tl",
+                    "toplam_npv_maliyet_tl",
+                ]
+            )
             for p in self.son_sonuc.cost_curve:
-                yazici.writerow([f"{p.thickness_mm:.1f}", f"{p.energy_cost:.2f}", f"{p.investment_cost:.2f}", f"{p.total_cost:.2f}"])
+                yazici.writerow(
+                    [
+                        f"{p.thickness_mm:.1f}",
+                        f"{p.energy_cost:.2f}",
+                        f"{p.investment_cost:.2f}",
+                        f"{p.total_cost:.2f}",
+                    ]
+                )
 
         messagebox.showinfo("Başarılı", f"Maliyet eğrisi kaydedildi:\n{dosya_yolu}")
 
