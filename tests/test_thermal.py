@@ -152,7 +152,7 @@ class TestThermalEngine(unittest.TestCase):
 
     def test_single_layer_rejects_material_exceeding_max_temp(self) -> None:
         params = sample_params(
-            inner_temp_c=400.0,
+            inner_temp_c=150.0,
             outer_temp_c=20.0,
             layer1_conductivity_w_mk=0.025,
             layer1_unit_cost_per_m3=5200.0,
@@ -161,7 +161,64 @@ class TestThermalEngine(unittest.TestCase):
         )
         res = optimize_single_layer(params)
         self.assertEqual(res.layer1_thickness_m, 0.0)
+        self.assertIn("Uygun değil", res.commercial_recommendation_text)
+        self.assertNotIn("Yalıtım gerekmiyor", res.commercial_recommendation_text)
         self.assertTrue(any("sıcaklığına dayanmadığı" in w for w in res.warnings))
+
+    def test_double_layer_commercial_rounding_respects_interface_temp_limit(self) -> None:
+        # 250 C boruda 1. katman Tas Yunu (650 C) + 2. katman PUR (110 C)
+        params = sample_params(
+            inner_temp_c=250.0,
+            outer_temp_c=20.0,
+            discount_rate_percent=10.0,
+            system_efficiency=0.85,
+            layer1_conductivity_w_mk=0.040,
+            layer1_unit_cost_per_m3=3500.0,
+            layer1_min_temp_c=-50.0,
+            layer1_max_temp_c=650.0,
+            layer2_conductivity_w_mk=0.025,
+            layer2_unit_cost_per_m3=5200.0,
+            layer2_min_temp_c=-180.0,
+            layer2_max_temp_c=110.0,
+        )
+        res = optimize_double_layer(params)
+        r_in = params.inner_radius_m
+        r_out = params.outer_radius_m
+        r_l1 = r_out + res.recommended_layer1_commercial_mm / 1000.0
+        r_l2 = r_l1 + res.recommended_layer2_commercial_mm / 1000.0
+        two_pi_l = 2.0 * math.pi * params.pipe_length_m
+        r_ic = 1.0 / (params.inner_convection_w_m2k * two_pi_l * r_in)
+        r_pipe = math.log(r_out / r_in) / (two_pi_l * params.pipe_conductivity_w_mk)
+        r_1 = math.log(r_l1 / r_out) / (two_pi_l * params.layer1_conductivity_w_mk) if r_l1 > r_out else 0.0
+        r_2 = math.log(r_l2 / r_l1) / (two_pi_l * params.layer2_conductivity_w_mk) if r_l2 > r_l1 else 0.0
+        r_oc = 1.0 / (params.outer_convection_w_m2k * two_pi_l * r_l2)
+        t_interface_comm = params.inner_temp_c - (params.inner_temp_c - params.outer_temp_c) * (
+            (r_ic + r_pipe + r_1) / (r_ic + r_pipe + r_1 + r_2 + r_oc)
+        )
+        if res.recommended_layer2_commercial_mm > 0:
+            self.assertLessEqual(t_interface_comm, 110.0)
+
+    def test_temp_safety_margin_keeps_interface_below_limit(self) -> None:
+        params = sample_params(
+            inner_temp_c=250.0,
+            outer_temp_c=20.0,
+            discount_rate_percent=10.0,
+            system_efficiency=0.85,
+            layer1_conductivity_w_mk=0.040,
+            layer1_unit_cost_per_m3=3500.0,
+            layer1_min_temp_c=-50.0,
+            layer1_max_temp_c=650.0,
+            layer2_conductivity_w_mk=0.025,
+            layer2_unit_cost_per_m3=5200.0,
+            layer2_min_temp_c=-180.0,
+            layer2_max_temp_c=110.0,
+            temp_safety_margin_c=10.0,
+        )
+        res = optimize_double_layer(params)
+        if res.layer2_thickness_m > 0:
+            self.assertLessEqual(res.interface_temp_c or 999.0, 100.0)
+        with self.assertRaises(ValueError):
+            optimize_single_layer(sample_params(temp_safety_margin_c=-5.0))
 
     def test_sensitivity_analysis_monotonic_thickness(self) -> None:
         rows = run_sensitivity_analysis(sample_params(discount_rate_percent=10.0))

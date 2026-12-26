@@ -38,6 +38,7 @@ export const DEFAULT_SCENARIO = {
   projectLifetimeYears: "5",
   discountRatePercent: "10",
   systemEfficiency: "0.85",
+  tempSafetyMarginC: "10",
 };
 
 export function parseUserNumber(raw, fieldName, lang = "tr") {
@@ -90,6 +91,9 @@ export function validateParameters(p, requireSecondLayer = false, lang = "tr") {
   if (p.discountRatePercent < 0) {
     throw new Error(tr ? "Reel iskonto oranı negatif olamaz." : "Real discount rate cannot be negative.");
   }
+  if ((p.tempSafetyMarginC ?? 0) < 0) {
+    throw new Error(tr ? "Sıcaklık güvenlik payı negatif olamaz." : "Temperature safety margin cannot be negative.");
+  }
   if (p.systemEfficiency <= 0) {
     throw new Error(tr ? "Sistem verimi / COP sıfırdan büyük olmalıdır." : "System efficiency / COP must be greater than zero.");
   }
@@ -113,11 +117,11 @@ export function validateParameters(p, requireSecondLayer = false, lang = "tr") {
   }
 }
 
-function tempWithinLimits(tA, tB, minT, maxT) {
+function tempWithinLimits(tA, tB, minT, maxT, safetyMarginC = 0) {
   const low = Math.min(tA, tB);
   const high = Math.max(tA, tB);
-  if (minT != null && low < minT) return false;
-  if (maxT != null && high > maxT) return false;
+  if (minT != null && low < minT + safetyMarginC) return false;
+  if (maxT != null && high > maxT - safetyMarginC) return false;
   return true;
 }
 
@@ -207,7 +211,8 @@ export function optimizeSingleLayer(p, { maxThicknessMm = 500, stepMm = 1, lang 
     const tPipeOut = p.innerTempC - deltaT * ((rIc + rPipe) / res);
     const tOuterSurf = p.outerTempC + deltaT * (rOc / res);
 
-    if (mm > 0 && !tempWithinLimits(tPipeOut, tOuterSurf, p.layer1MinTempC, p.layer1MaxTempC)) {
+    const margin = p.tempSafetyMarginC ?? 0;
+    if (mm > 0 && !tempWithinLimits(tPipeOut, tOuterSurf, p.layer1MinTempC, p.layer1MaxTempC, margin)) {
       rejectedForTemp = true;
       continue;
     }
@@ -232,8 +237,9 @@ export function optimizeSingleLayer(p, { maxThicknessMm = 500, stepMm = 1, lang 
   }
 
   const hitUpper = bestMm >= maxThicknessMm;
+  const materialUnsuitable = rejectedForTemp && bestMm === 0 && curve.length === 1;
   const warnings = [];
-  if (rejectedForTemp && bestMm === 0 && curve.length === 1) {
+  if (materialUnsuitable) {
     warnings.push(
       tr
         ? "1. katman malzemesi bu çalışma sıcaklığına dayanmadığı için hiçbir pozitif kalınlık uygulanamadı."
@@ -255,7 +261,44 @@ export function optimizeSingleLayer(p, { maxThicknessMm = 500, stepMm = 1, lang 
     );
   }
 
-  const comm = nearestCommercialThicknessMm(bestMm, lang);
+  let comm;
+  const margin = p.tempSafetyMarginC ?? 0;
+  if (materialUnsuitable) {
+    comm = {
+      mm: 0,
+      text: tr
+        ? "Uygun değil (bu malzeme bu sıcaklığa dayanmıyor)"
+        : "Unsuitable (material cannot withstand this temperature)",
+    };
+  } else {
+    comm = nearestCommercialThicknessMm(bestMm, lang);
+    if (comm.mm > 0) {
+      const checkSingle = (candMm) => {
+        const [rIc, rPipe, rL1, rOc] = singleLayerResistances(
+          rIn, rOut, rOut + candMm / 1000.0, p.innerConvection, p.outerConvection,
+          p.pipeConductivity, p.layer1Conductivity, p.pipeLengthM
+        );
+        const res = rIc + rPipe + rL1 + rOc;
+        const tPipeOut = p.innerTempC - deltaT * ((rIc + rPipe) / res);
+        const tOuterSurf = p.outerTempC + deltaT * (rOc / res);
+        return tempWithinLimits(tPipeOut, tOuterSurf, p.layer1MinTempC, p.layer1MaxTempC, margin);
+      };
+      if (!checkSingle(comm.mm)) {
+        for (const cand of STANDARD_COMMERCIAL_MM) {
+          if (cand <= comm.mm) continue;
+          if (checkSingle(cand)) {
+            comm = nearestCommercialThicknessMm(cand, lang);
+            warnings.push(
+              tr
+                ? `Ticari kalınlık yuvarlaması sıcaklık sınırını aştığı için bir üst standart kalınlığa (${comm.mm} mm) çıkarıldı.`
+                : `Commercial rounding exceeded temperature limit; stepped up to next standard thickness (${comm.mm} mm).`
+            );
+            break;
+          }
+        }
+      }
+    }
+  }
   const annualSavings = bareAnnualCost - bestAnnual;
   const savingsPercent = bareAnnualCost > 0 ? (annualSavings / bareAnnualCost) * 100.0 : 0.0;
   const paybackYears = bestInv <= 0 ? 0.0 : annualSavings <= 0 ? null : bestInv / annualSavings;
@@ -333,10 +376,11 @@ export function optimizeDoubleLayer(p, { maxLayerThicknessMm = 250, stepMm = 2, 
     const tInt = p.innerTempC - deltaT * ((rIc + rPipe + rL1Res) / res);
     const tOut = p.outerTempC + deltaT * (rOc / res);
 
-    if (t1Mm > 0 && !tempWithinLimits(tPipeOut, tInt, p.layer1MinTempC, p.layer1MaxTempC)) {
+    const margin = p.tempSafetyMarginC ?? 0;
+    if (t1Mm > 0 && !tempWithinLimits(tPipeOut, tInt, p.layer1MinTempC, p.layer1MaxTempC, margin)) {
       return { ok: false };
     }
-    if (t2Mm > 0 && !tempWithinLimits(tInt, tOut, p.layer2MinTempC, p.layer2MaxTempC)) {
+    if (t2Mm > 0 && !tempWithinLimits(tInt, tOut, p.layer2MinTempC, p.layer2MaxTempC, margin)) {
       return { ok: false };
     }
 
@@ -406,8 +450,9 @@ export function optimizeDoubleLayer(p, { maxLayerThicknessMm = 250, stepMm = 2, 
   }
 
   const hitUpper = bestT1 >= maxLayerThicknessMm || bestT2 >= maxLayerThicknessMm;
+  const materialUnsuitable = rejectedForTemp && bestT1 === 0 && bestT2 === 0 && envelope.size === 1;
   const warnings = [];
-  if (rejectedForTemp && bestT1 === 0 && bestT2 === 0 && envelope.size === 1) {
+  if (materialUnsuitable) {
     warnings.push(
       tr
         ? "Seçilen malzemelerin sıcaklık sınırları nedeniyle hiçbir yalıtım kombinasyonu uygulanamadı."
@@ -439,11 +484,56 @@ export function optimizeDoubleLayer(p, { maxLayerThicknessMm = 250, stepMm = 2, 
     .sort((a, b) => a - b)
     .map((k) => envelope.get(k));
   const outerK = bestT2 > 0 ? k2 : k1;
-  const commL1 = nearestCommercialThicknessMm(bestT1, lang).mm;
-  const commL2 = nearestCommercialThicknessMm(bestT2, lang).mm;
-  const commText = tr
-    ? `1. Katman: ${commL1} mm + 2. Katman: ${commL2} mm (Toplam ${commL1 + commL2} mm)`
-    : `Layer 1: ${commL1} mm + Layer 2: ${commL2} mm (Total ${commL1 + commL2} mm)`;
+
+  let commL1 = 0;
+  let commL2 = 0;
+  let commText;
+  if (materialUnsuitable) {
+    commText = tr
+      ? "Uygun değil (seçilen malzemeler bu sıcaklığa dayanmıyor)"
+      : "Unsuitable (selected materials cannot withstand this temperature)";
+  } else {
+    commL1 = nearestCommercialThicknessMm(bestT1, lang).mm;
+    commL2 = nearestCommercialThicknessMm(bestT2, lang).mm;
+    if ((commL1 > 0 || commL2 > 0) && !evaluate(commL1, commL2).ok) {
+      const origL1 = commL1;
+      const origL2 = commL2;
+      let foundSafe = false;
+      for (const candL1 of STANDARD_COMMERCIAL_MM) {
+        if (candL1 <= origL1) continue;
+        if (evaluate(candL1, origL2).ok) {
+          commL1 = candL1;
+          foundSafe = true;
+          break;
+        }
+      }
+      if (!foundSafe) {
+        const lowerL2 = STANDARD_COMMERCIAL_MM.filter((m) => m < origL2).reverse();
+        for (const candL2 of lowerL2) {
+          for (const candL1 of STANDARD_COMMERCIAL_MM) {
+            if (candL1 < origL1) continue;
+            if (evaluate(candL1, candL2).ok) {
+              commL1 = candL1;
+              commL2 = candL2;
+              foundSafe = true;
+              break;
+            }
+          }
+          if (foundSafe) break;
+        }
+      }
+      if (foundSafe) {
+        warnings.push(
+          tr
+            ? `Ticari yuvarlama (${origL1} + ${origL2} mm) sıcaklık sınırını aştığı için güvenli standart kalınlığa (${commL1} + ${commL2} mm) yükseltildi.`
+            : `Commercial rounding (${origL1} + ${origL2} mm) exceeded temperature limit; stepped up to safe standard thickness (${commL1} + ${commL2} mm).`
+        );
+      }
+    }
+    commText = tr
+      ? `1. Katman: ${commL1} mm + 2. Katman: ${commL2} mm (Toplam ${commL1 + commL2} mm)`
+      : `Layer 1: ${commL1} mm + Layer 2: ${commL2} mm (Total ${commL1 + commL2} mm)`;
+  }
 
   const annualSavings = bareAnnualCost - bestAnnual;
   const savingsPercent = bareAnnualCost > 0 ? (annualSavings / bareAnnualCost) * 100.0 : 0.0;

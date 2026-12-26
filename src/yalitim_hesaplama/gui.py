@@ -387,6 +387,7 @@ class YalitimProgrami:
         self._giris_ekle(yalitim_kart, "Proje / yalıtım ömrü (yıl):", "proje_omru", 9)
         self._giris_ekle(yalitim_kart, "Reel iskonto oranı (%):", "iskonto_orani", 10)
         self._giris_ekle(yalitim_kart, "Sistem verimi (η) / COP:", "sistem_verimi", 11)
+        self._giris_ekle(yalitim_kart, "Sıcaklık güvenlik payı (°C):", "guvenlik_payi", 12)
 
         buton_bar = ttk.Frame(sol_panel)
         buton_bar.pack(fill="x", pady=(10, 0))
@@ -534,6 +535,11 @@ class YalitimProgrami:
                 layer1_max_temp_c=l1_max_t,
                 layer2_min_temp_c=l2_min_t,
                 layer2_max_temp_c=l2_max_t,
+                temp_safety_margin_c=(
+                    self.sayi_al("guvenlik_payi", "Sıcaklık güvenlik payı")
+                    if self.girdiler["guvenlik_payi"].get().strip()
+                    else 0.0
+                ),
             )
 
             sonuc = optimize_double_layer(params) if ikinci_aktif else optimize_single_layer(params)
@@ -571,43 +577,66 @@ class YalitimProgrami:
         l1_tag = f" ({l1_name})" if l1_name else ""
         l2_tag = f" ({l2_name})" if l2_name else ""
 
-        satirlar = [
-            f"=== {mod_baslik} ===",
-            f"Optimum 1. katman{l1_tag:<12}: {t1_cm:.2f} cm ({t1_mm:.0f} mm)",
+        ust_satirlar: list[tuple[str, str]] = [
+            (f"Optimum 1. katman{l1_tag}", f"{t1_cm:.2f} cm ({t1_mm:.0f} mm)"),
         ]
         if cift_katman:
             t2_cm = sonuc.layer2_thickness_m * 100
             t2_mm = sonuc.layer2_thickness_m * 1000
             tot_cm = sonuc.total_thickness_m * 100
             tot_mm = sonuc.total_thickness_m * 1000
-            satirlar.append(f"Optimum 2. katman{l2_tag:<12}: {t2_cm:.2f} cm ({t2_mm:.0f} mm)")
-            satirlar.append(f"Toplam teorik kalınlık       : {tot_cm:.2f} cm ({tot_mm:.0f} mm)")
-            ticari_metin = (
-                f"1. Katman{l1_tag}: {sonuc.recommended_layer1_commercial_mm} mm + "
-                f"2. Katman{l2_tag}: {sonuc.recommended_layer2_commercial_mm} mm"
-            )
+            ust_satirlar.append((f"Optimum 2. katman{l2_tag}", f"{t2_cm:.2f} cm ({t2_mm:.0f} mm)"))
+            ust_satirlar.append(("Toplam teorik kalınlık", f"{tot_cm:.2f} cm ({tot_mm:.0f} mm)"))
+            if (
+                sonuc.recommended_layer1_commercial_mm == 0
+                and sonuc.recommended_layer2_commercial_mm == 0
+                and "Uygun değil" in sonuc.commercial_recommendation_text
+            ):
+                ticari_metin = sonuc.commercial_recommendation_text
+            else:
+                ticari_metin = (
+                    f"1. Katman{l1_tag}: {sonuc.recommended_layer1_commercial_mm} mm + "
+                    f"2. Katman{l2_tag}: {sonuc.recommended_layer2_commercial_mm} mm"
+                )
         else:
             ticari_metin = sonuc.commercial_recommendation_text
 
-        satirlar.append(f"Önerilen ticari kalınlık     : {ticari_metin}")
+        ust_satirlar.append(("Önerilen ticari kalınlık", ticari_metin))
         if sonuc.interface_temp_c is not None:
-            satirlar.append(f"Katmanlar arası sıcaklık     : {sonuc.interface_temp_c:.1f} °C")
+            ust_satirlar.append(("Katmanlar arası sıcaklık", f"{sonuc.interface_temp_c:.1f} °C"))
         if sonuc.outer_surface_temp_c is not None:
-            satirlar.append(f"Dış yüzey sıcaklığı          : {sonuc.outer_surface_temp_c:.1f} °C")
+            ust_satirlar.append(("Dış yüzey sıcaklığı", f"{sonuc.outer_surface_temp_c:.1f} °C"))
+        ust_satirlar.append(("Kritik yalıtım yarıçapı", f"{sonuc.critical_radius_m * 1000:.2f} mm"))
+
+        alt_satirlar: list[tuple[str, str]] = [
+            (
+                isi_etiketi,
+                f"{sonuc.heat_transfer_w:,.2f} W  (Yalıtımsız: {sonuc.bare_heat_transfer_w:,.2f} W)",
+            ),
+            (
+                "Yıllık enerji maliyeti",
+                f"{sonuc.annual_energy_cost:,.2f} TL/yıl  (η/COP={params.system_efficiency:g})",
+            ),
+            (
+                "Yıllık enerji tasarrufu",
+                f"{sonuc.annual_savings:,.2f} TL/yıl (%{sonuc.savings_percent:.1f})",
+            ),
+            (
+                f"Enerji bugünkü değeri ({sonuc.project_lifetime_years:g}y, PWF={sonuc.pwf:.2f})",
+                f"{sonuc.lifetime_energy_cost:,.2f} TL",
+            ),
+            ("Yalıtım yatırım maliyeti*", f"{sonuc.investment_cost:,.2f} TL"),
+            ("Toplam maliyet (bugünkü değ.)", f"{sonuc.total_cost:,.2f} TL"),
+            ("Basit geri ödeme süresi*", geri_odeme),
+        ]
+
+        col_w = max(30, max(len(lbl) for lbl, _ in ust_satirlar + alt_satirlar))
+        satirlar = [f"=== {mod_baslik} ==="]
+        satirlar.extend(f"{lbl:<{col_w}} : {val}" for lbl, val in ust_satirlar)
+        satirlar.append("")
+        satirlar.extend(f"{lbl:<{col_w}} : {val}" for lbl, val in alt_satirlar)
         satirlar.extend(
             [
-                f"Kritik yalıtım yarıçapı      : {sonuc.critical_radius_m * 1000:.2f} mm",
-                "",
-                f"{isi_etiketi:<29}: {sonuc.heat_transfer_w:,.2f} W  "
-                f"(Yalıtımsız: {sonuc.bare_heat_transfer_w:,.2f} W)",
-                f"Yıllık enerji maliyeti       : {sonuc.annual_energy_cost:,.2f} TL/yıl  "
-                f"(η/COP={params.system_efficiency:g})",
-                f"Yıllık enerji tasarrufu      : {sonuc.annual_savings:,.2f} TL/yıl (%{sonuc.savings_percent:.1f})",
-                f"Enerji bugünkü değeri ({sonuc.project_lifetime_years:g}y, PWF={sonuc.pwf:.2f}): "
-                f"{sonuc.lifetime_energy_cost:,.2f} TL",
-                f"Yalıtım yatırım maliyeti*    : {sonuc.investment_cost:,.2f} TL",
-                f"Toplam maliyet (bugünkü değ.): {sonuc.total_cost:,.2f} TL",
-                f"Basit geri ödeme süresi*     : {geri_odeme}",
                 "",
                 "--- DUYARLILIK ANALİZİ (Enerji Fiyatı ±%20) ---",
                 f"{'Senaryo':<14} {'Fiyat (TL/kWh)':>14} {'Optimum':>10} {'Toplam (BD)':>15} {'Geri Ödeme':>12}",

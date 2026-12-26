@@ -39,6 +39,7 @@ class PipeParameters:
     layer1_max_temp_c: float | None = None
     layer2_min_temp_c: float | None = None
     layer2_max_temp_c: float | None = None
+    temp_safety_margin_c: float = 0.0
 
     @property
     def inner_radius_m(self) -> float:
@@ -66,6 +67,7 @@ class PipeParameters:
             ("Proje ömrü", self.project_lifetime_years),
             ("Reel iskonto oranı", self.discount_rate_percent),
             ("Sistem verimi / COP", self.system_efficiency),
+            ("Sıcaklık güvenlik payı", self.temp_safety_margin_c),
         )
         for field_name, val in required_fields:
             _ensure_finite(field_name, val)
@@ -98,6 +100,9 @@ class PipeParameters:
 
         if self.discount_rate_percent < 0:
             raise ValueError("Reel iskonto oranı negatif olamaz.")
+
+        if self.temp_safety_margin_c < 0:
+            raise ValueError("Sıcaklık güvenlik payı negatif olamaz.")
 
         if self.system_efficiency <= 0:
             raise ValueError("Sistem verimi / COP sıfırdan büyük olmalıdır.")

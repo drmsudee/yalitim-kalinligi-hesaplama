@@ -45,12 +45,13 @@ def _temp_within_limits(
     t_b: float,
     min_temp_c: float | None,
     max_temp_c: float | None,
+    safety_margin_c: float = 0.0,
 ) -> bool:
     low = min(t_a, t_b)
     high = max(t_a, t_b)
-    if min_temp_c is not None and low < min_temp_c:
+    if min_temp_c is not None and low < (min_temp_c + safety_margin_c):
         return False
-    if max_temp_c is not None and high > max_temp_c:
+    if max_temp_c is not None and high > (max_temp_c - safety_margin_c):
         return False
     return True
 
@@ -302,7 +303,11 @@ def optimize_single_layer(
         t_outer_surface = params.outer_temp_c + delta_t * (r_oc / resistance)
 
         if thickness_mm > 0 and not _temp_within_limits(
-            t_pipe_outer, t_outer_surface, params.layer1_min_temp_c, params.layer1_max_temp_c
+            t_pipe_outer,
+            t_outer_surface,
+            params.layer1_min_temp_c,
+            params.layer1_max_temp_c,
+            params.temp_safety_margin_c,
         ):
             rejected_for_temp = True
             continue
@@ -336,8 +341,9 @@ def optimize_single_layer(
             best_outer_temp = t_outer_surface
 
     hit_upper = best_mm >= max_thickness_mm
+    material_unsuitable = rejected_for_temp and best_mm == 0 and len(curve) == 1
     warnings: list[str] = []
-    if rejected_for_temp and best_mm == 0 and len(curve) == 1:
+    if material_unsuitable:
         warnings.append(
             "1. katman malzemesi bu çalışma sıcaklığına dayanmadığı için hiçbir pozitif kalınlık uygulanamadı."
         )
@@ -351,7 +357,61 @@ def optimize_single_layer(
             "yoğuşma kontrolü ayrıca yapılmalıdır."
         )
 
-    comm_mm, comm_text = nearest_commercial_thickness_mm(float(best_mm))
+    if material_unsuitable:
+        comm_mm = 0
+        comm_text = "Uygun değil (bu malzeme bu sıcaklığa dayanmıyor)"
+    else:
+        comm_mm, comm_text = nearest_commercial_thickness_mm(float(best_mm))
+        if comm_mm > 0:
+            r_ic, r_pipe, r_l1, r_oc = _single_layer_resistances(
+                r_in,
+                r_out,
+                r_out + comm_mm / 1000.0,
+                params.inner_convection_w_m2k,
+                params.outer_convection_w_m2k,
+                params.pipe_conductivity_w_mk,
+                params.layer1_conductivity_w_mk,
+                params.pipe_length_m,
+            )
+            c_res = r_ic + r_pipe + r_l1 + r_oc
+            c_t_pipe = params.inner_temp_c - delta_t * ((r_ic + r_pipe) / c_res)
+            c_t_out = params.outer_temp_c + delta_t * (r_oc / c_res)
+            if not _temp_within_limits(
+                c_t_pipe,
+                c_t_out,
+                params.layer1_min_temp_c,
+                params.layer1_max_temp_c,
+                params.temp_safety_margin_c,
+            ):
+                for cand in STANDARD_COMMERCIAL_MM:
+                    if cand <= comm_mm:
+                        continue
+                    r_ic, r_pipe, r_l1, r_oc = _single_layer_resistances(
+                        r_in,
+                        r_out,
+                        r_out + cand / 1000.0,
+                        params.inner_convection_w_m2k,
+                        params.outer_convection_w_m2k,
+                        params.pipe_conductivity_w_mk,
+                        params.layer1_conductivity_w_mk,
+                        params.pipe_length_m,
+                    )
+                    c_res = r_ic + r_pipe + r_l1 + r_oc
+                    c_t_pipe = params.inner_temp_c - delta_t * ((r_ic + r_pipe) / c_res)
+                    c_t_out = params.outer_temp_c + delta_t * (r_oc / c_res)
+                    if _temp_within_limits(
+                        c_t_pipe,
+                        c_t_out,
+                        params.layer1_min_temp_c,
+                        params.layer1_max_temp_c,
+                        params.temp_safety_margin_c,
+                    ):
+                        comm_mm, comm_text = nearest_commercial_thickness_mm(float(cand))
+                        warnings.append(
+                            f"Ticari kalınlık yuvarlaması sıcaklık sınırını aştığı için "
+                            f"bir üst standart kalınlığa ({comm_mm} mm) çıkarıldı."
+                        )
+                        break
 
     return OptimizationResult(
         layer1_thickness_m=best_mm / 1000.0,
@@ -448,12 +508,20 @@ def optimize_double_layer(
         t_outer_surface = params.outer_temp_c + delta_t * (r_oc / resistance)
 
         if t1_mm > 0 and not _temp_within_limits(
-            t_pipe_outer, t_interface, params.layer1_min_temp_c, params.layer1_max_temp_c
+            t_pipe_outer,
+            t_interface,
+            params.layer1_min_temp_c,
+            params.layer1_max_temp_c,
+            params.temp_safety_margin_c,
         ):
             return False, math.inf, 0.0, 0.0, 0.0, 0.0, t_interface, t_outer_surface
 
         if t2_mm > 0 and not _temp_within_limits(
-            t_interface, t_outer_surface, params.layer2_min_temp_c, params.layer2_max_temp_c
+            t_interface,
+            t_outer_surface,
+            params.layer2_min_temp_c,
+            params.layer2_max_temp_c,
+            params.temp_safety_margin_c,
         ):
             return False, math.inf, 0.0, 0.0, 0.0, 0.0, t_interface, t_outer_surface
 
@@ -517,8 +585,9 @@ def optimize_double_layer(
                     best_outer_temp = t_out
 
     hit_upper = best_t1_mm >= max_layer_thickness_mm or best_t2_mm >= max_layer_thickness_mm
+    material_unsuitable = rejected_for_temp and best_t1_mm == 0 and best_t2_mm == 0 and len(envelope) == 1
     warnings: list[str] = []
-    if rejected_for_temp and best_t1_mm == 0 and best_t2_mm == 0 and len(envelope) == 1:
+    if material_unsuitable:
         warnings.append("Seçilen malzemelerin sıcaklık sınırları nedeniyle hiçbir yalıtım kombinasyonu uygulanamadı.")
     elif rejected_for_temp:
         warnings.append(
@@ -537,9 +606,41 @@ def optimize_double_layer(
 
     curve = [envelope[k] for k in sorted(envelope.keys())]
     outer_k = k2 if best_t2_mm > 0 else k1
-    comm_l1, _ = nearest_commercial_thickness_mm(float(best_t1_mm))
-    comm_l2, _ = nearest_commercial_thickness_mm(float(best_t2_mm))
-    comm_text = f"1. Katman: {comm_l1} mm + 2. Katman: {comm_l2} mm (Toplam {comm_l1 + comm_l2} mm)"
+
+    if material_unsuitable:
+        comm_l1 = 0
+        comm_l2 = 0
+        comm_text = "Uygun değil (seçilen malzemeler bu sıcaklığa dayanmıyor)"
+    else:
+        comm_l1, _ = nearest_commercial_thickness_mm(float(best_t1_mm))
+        comm_l2, _ = nearest_commercial_thickness_mm(float(best_t2_mm))
+        if (comm_l1 > 0 or comm_l2 > 0) and not evaluate(comm_l1, comm_l2)[0]:
+            orig_l1, orig_l2 = comm_l1, comm_l2
+            found_safe = False
+            for cand_l1 in STANDARD_COMMERCIAL_MM:
+                if cand_l1 <= orig_l1:
+                    continue
+                if evaluate(cand_l1, orig_l2)[0]:
+                    comm_l1 = cand_l1
+                    found_safe = True
+                    break
+            if not found_safe:
+                for cand_l2 in reversed([m for m in STANDARD_COMMERCIAL_MM if m < orig_l2]):
+                    for cand_l1 in STANDARD_COMMERCIAL_MM:
+                        if cand_l1 < orig_l1:
+                            continue
+                        if evaluate(cand_l1, cand_l2)[0]:
+                            comm_l1, comm_l2 = cand_l1, cand_l2
+                            found_safe = True
+                            break
+                    if found_safe:
+                        break
+            if found_safe:
+                warnings.append(
+                    f"Ticari yuvarlama ({orig_l1} + {orig_l2} mm) sıcaklık sınırını aştığı için "
+                    f"güvenli standart kalınlığa ({comm_l1} + {comm_l2} mm) yükseltildi."
+                )
+        comm_text = f"1. Katman: {comm_l1} mm + 2. Katman: {comm_l2} mm (Toplam {comm_l1 + comm_l2} mm)"
 
     return OptimizationResult(
         layer1_thickness_m=best_t1_mm / 1000.0,

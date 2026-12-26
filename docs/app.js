@@ -34,6 +34,7 @@ const I18N = {
     projectLifetimeYears: "Proje / yalıtım ömrü (yıl):",
     discountRatePercent: "Reel iskonto oranı (%):",
     systemEfficiency: "Sistem verimi (η) / COP:",
+    tempSafetyMarginC: "Sıcaklık güvenlik payı (°C):",
     btnCalc: "HESAPLA",
     btnExample: "Örnek Senaryo",
     btnCsv: "CSV Dışa Aktar",
@@ -102,6 +103,7 @@ const I18N = {
     projectLifetimeYears: "Project / insulation lifetime (yr):",
     discountRatePercent: "Real discount rate (%):",
     systemEfficiency: "System efficiency (η) / COP:",
+    tempSafetyMarginC: "Temp. safety margin (°C):",
     btnCalc: "CALCULATE",
     btnExample: "Load Example",
     btnCsv: "Export CSV",
@@ -164,6 +166,7 @@ const FIELD_IDS = [
   "projectLifetimeYears",
   "discountRatePercent",
   "systemEfficiency",
+  "tempSafetyMarginC",
 ];
 
 let currentLang = "tr";
@@ -324,6 +327,9 @@ function calculate() {
       layer1MaxTempC: l1Lim.max,
       layer2MinTempC: l2Lim.min,
       layer2MaxTempC: l2Lim.max,
+      tempSafetyMarginC: $("tempSafetyMarginC").value.trim()
+        ? parseUserNumber($("tempSafetyMarginC").value, t.tempSafetyMarginC, currentLang)
+        : 0,
     };
 
     const res = doubleLayer
@@ -350,7 +356,11 @@ function renderResults(res, sens, doubleLayer, params) {
     : `${Math.round(totMm)} mm`;
 
   const commTot = res.recommendedLayer1CommercialMm + res.recommendedLayer2CommercialMm;
-  $("kpiCommVal").textContent = `${commTot} mm`;
+  const isUnsuitable =
+    commTot === 0 &&
+    (res.commercialRecommendationText.startsWith("Uygun değil") ||
+      res.commercialRecommendationText.startsWith("Unsuitable"));
+  $("kpiCommVal").textContent = isUnsuitable ? (currentLang === "tr" ? "Uygun değil" : "Unsuitable") : `${commTot} mm`;
   $("kpiCommSub").textContent = res.commercialRecommendationText;
 
   $("kpiSavingsVal").textContent = `${fmtNum(res.annualSavings, 0)} TL`;

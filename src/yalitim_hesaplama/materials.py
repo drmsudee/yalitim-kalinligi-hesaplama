@@ -61,4 +61,5 @@ DEFAULT_SCENARIO: dict[str, str] = {
     "proje_omru": "5",
     "iskonto_orani": "10",
     "sistem_verimi": "0.85",
+    "guvenlik_payi": "10",
 }
