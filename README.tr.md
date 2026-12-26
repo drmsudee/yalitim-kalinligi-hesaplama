@@ -25,10 +25,10 @@ Silindirik boru sistemlerinde toplam ömür boyu maliyeti (enerji kaybı/kazanc�
 
 ## Özellikler
 
-- **Tek ve Çift Katmanlı Optimizasyon:** Proje ömrü boyunca toplam Net Bugünkü Değer (NPV) maliyetini en aza indiren yalıtım kalınlığını 1 mm hassasiyetle bulur ve üst sınır uyarıları verir.
-- **Paranın Zaman Değeri (PWF) ve Sistem Verimi:** Reel iskonto oranı ($r$) ile Bugünkü Değer Faktörü ($\text{PWF}$) ve kazan verimi / soğutma COP ($\eta$) hesabını içerir.
-- **Duyarlılık Analizi (±%20):** Enerji birim fiyatı -%20 / Baz / +%20 değiştiğinde optimum kalınlık, toplam NPV maliyeti ve geri ödeme süresinin nasıl değiştiğini otomatik tablo hâlinde sunar.
-- **Mühendislik ve Ticari Öneriler:** Yalıtımsız duruma göre ısı transferi, yıllık tasarruf (TL ve %), basit geri ödeme süresi, kritik yarıçap ($r_{\text{cr}}$), malzeme sıcaklık sınırı uyarısı ve en yakın ticari kalınlık önerisi.
+- **Tek ve Çift Katmanlı Optimizasyon:** Proje ömrü boyunca **toplam maliyetin bugünkü değerini** en aza indiren yalıtım kalınlığını 1 mm hassasiyetle bulur; çift katmanda katmanlar arası arayüz sıcaklığını ($T_{\text{arayüz}}$) hesaplayarak malzeme sıcaklık sınırlarını doğrudan optimizasyona dahil eder.
+- **Paranın Zaman Değeri (PWF) ve Sistem Verimi:** Reel iskonto oranı ($r$) ile Bugünkü Değer Faktörü ($\text{PWF}$) ve kazan verimi / soğutma COP ($\eta$, yüzde girişine karşı korumalı) hesabını içerir.
+- **Duyarlılık Analizi (±%20):** Enerji birim fiyatı -%20 / Baz / +%20 değiştiğinde optimum kalınlık, toplam maliyetin bugünkü değeri ve geri ödeme süresinin nasıl değiştiğini otomatik tablo hâlinde sunar.
+- **Mühendislik ve Ticari Öneriler:** Yalıtımsız duruma göre ısı transferi, yıllık tasarruf (TL ve %), basit geri ödeme süresi, kritik yarıçap ($r_{\text{cr}}$), dış yüzey / arayüz sıcaklığı ve katman bazlı ticari kalınlık önerisi.
 - **Sıcak ve Soğuk Hat Desteği:** Hem ısı kaybı ($T_i > T_o$) hem ısı kazancı ($T_i < T_o$) senaryolarını destekler; mutlak sıfır, `NaN`/`Inf` ve binlik nokta giriş hatalarını engeller.
 - **Dahili Maliyet Eğrisi ve CSV Dışa Aktarım:** Harici kütüphane gerektirmeden temiz eksen kırpmalı grafik çizer ve eğriyi `.csv` olarak kaydeder.
 
@@ -48,7 +48,7 @@ $$
 Q = \frac{|T_i - T_o|}{R_{\text{toplam}}}, \qquad r_{\text{cr}} = \frac{k_{\text{dış}}}{h_o}
 $$
 
-Optimizasyon, $N$ yıllık proje ömrü, reel iskonto oranı $r$ ve kazan verimi / COP değeri $\eta$ için toplam Net Bugünkü Değer (NPV) maliyetini minimize eder:
+Optimizasyon, $N$ yıllık proje ömrü, reel iskonto oranı $r$ ve kazan verimi / COP değeri $\eta$ için toplam maliyetin bugünkü değerini minimize eder:
 
 $$
 \text{PWF} = \begin{cases} N & r = 0 \\ \dfrac{1 - (1 + r)^{-N}}{r} & r > 0 \end{cases}, \qquad
@@ -134,8 +134,9 @@ yalitim-kalinligi-hesaplama/
 │   ├── __init__.py                 # Paket arayüzü
 │   ├── __main__.py                 # `python -m yalitim_hesaplama` giriş noktası
 │   ├── models.py                   # Veri modelleri ve girdi doğrulama
-│   ├── materials.py                # Hazır malzeme değerleri ve örnek senaryo
-│   ├── thermal.py                  # Isı transferi ve optimizasyon motoru
+│   ├── parsing.py                  # Tkinter bağımsız sayısal girdi ayrıştırıcı
+│   ├── materials.py                # Hazır malzeme değerleri ve sıcaklık sınırları
+│   ├── thermal.py                  # Isı transferi, arayüz sıcaklığı ve kısıtlı optimizasyon
 │   └── gui.py                      # Modern ttk masaüstü arayüzü ve grafik
 ├── tests/test_thermal.py           # Birim testleri
 ├── ISI.py                          # Geriye dönük uyumlu başlatıcı

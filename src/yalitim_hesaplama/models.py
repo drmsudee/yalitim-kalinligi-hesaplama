@@ -6,6 +6,7 @@ import math
 from dataclasses import dataclass, field
 
 ABSOLUTE_ZERO_C = -273.15
+MAX_SYSTEM_EFFICIENCY_OR_COP = 10.0
 
 
 def _ensure_finite(name: str, value: float) -> None:
@@ -34,6 +35,10 @@ class PipeParameters:
     system_efficiency: float = 1.0
     layer2_conductivity_w_mk: float | None = None
     layer2_unit_cost_per_m3: float | None = None
+    layer1_min_temp_c: float | None = None
+    layer1_max_temp_c: float | None = None
+    layer2_min_temp_c: float | None = None
+    layer2_max_temp_c: float | None = None
 
     @property
     def inner_radius_m(self) -> float:
@@ -97,6 +102,12 @@ class PipeParameters:
         if self.system_efficiency <= 0:
             raise ValueError("Sistem verimi / COP sıfırdan büyük olmalıdır.")
 
+        if self.system_efficiency > MAX_SYSTEM_EFFICIENCY_OR_COP:
+            raise ValueError(
+                f"Sistem verimi / COP değeri {MAX_SYSTEM_EFFICIENCY_OR_COP:g} üstünde olamaz. "
+                "Kazan verimini yüzde (ör. 85) yerine ondalık (ör. 0.85) giriniz."
+            )
+
         if require_second_layer:
             if self.layer2_conductivity_w_mk is None or self.layer2_unit_cost_per_m3 is None:
                 raise ValueError("2. katman ısı iletkenliği ve birim maliyeti girilmelidir.")
@@ -146,8 +157,11 @@ class OptimizationResult:
     critical_radius_m: float
     project_lifetime_years: float
     pwf: float
-    recommended_commercial_mm: int
+    recommended_layer1_commercial_mm: int
+    recommended_layer2_commercial_mm: int
     commercial_recommendation_text: str
+    interface_temp_c: float | None = None
+    outer_surface_temp_c: float | None = None
     hit_upper_bound: bool = False
     warnings: list[str] = field(default_factory=list)
     cost_curve: list[CostPoint] = field(default_factory=list)
@@ -155,6 +169,10 @@ class OptimizationResult:
     @property
     def total_thickness_m(self) -> float:
         return self.layer1_thickness_m + self.layer2_thickness_m
+
+    @property
+    def recommended_commercial_mm(self) -> int:
+        return self.recommended_layer1_commercial_mm + self.recommended_layer2_commercial_mm
 
     @property
     def annual_savings(self) -> float:

@@ -1,4 +1,4 @@
-"""Isı transferi, PWF, duyarlılık analizi ve girdi doğrulama birim testleri."""
+"""Isı transferi, PWF, sıcaklık kısıtları, duyarlılık ve girdi doğrulama birim testleri."""
 
 from __future__ import annotations
 
@@ -11,9 +11,9 @@ SRC_DIR = Path(__file__).resolve().parents[1] / "src"
 if str(SRC_DIR) not in sys.path:
     sys.path.insert(0, str(SRC_DIR))
 
-from yalitim_hesaplama.gui import parse_user_number  # noqa: E402
 from yalitim_hesaplama.materials import INSULATION_MATERIALS  # noqa: E402
 from yalitim_hesaplama.models import PipeParameters  # noqa: E402
+from yalitim_hesaplama.parsing import parse_user_number  # noqa: E402
 from yalitim_hesaplama.thermal import (  # noqa: E402
     calculate_heat_transfer,
     critical_insulation_radius,
@@ -67,11 +67,26 @@ class TestThermalEngine(unittest.TestCase):
         self.assertEqual(round(no_disc.layer1_thickness_m * 1000), 254)
         self.assertEqual(round(with_disc.layer1_thickness_m * 1000), 210)
 
+    def test_longer_lifetime_yields_thicker_or_equal_optimum_insulation(self) -> None:
+        short_res = optimize_single_layer(sample_params(project_lifetime_years=1.0))
+        long_res = optimize_single_layer(sample_params(project_lifetime_years=10.0))
+        self.assertGreaterEqual(long_res.layer1_thickness_m, short_res.layer1_thickness_m)
+
+    def test_zero_temp_difference_yields_zero_insulation(self) -> None:
+        result = optimize_single_layer(sample_params(inner_temp_c=20.0, outer_temp_c=20.0))
+        self.assertEqual(result.layer1_thickness_m, 0.0)
+        self.assertEqual(result.heat_transfer_w, 0.0)
+        self.assertEqual(result.total_cost, 0.0)
+
     def test_system_efficiency_increases_energy_cost(self) -> None:
         ideal = optimize_single_layer(sample_params(system_efficiency=1.0))
         boiler = optimize_single_layer(sample_params(system_efficiency=0.85))
         self.assertGreater(boiler.bare_annual_energy_cost, ideal.bare_annual_energy_cost)
         self.assertGreaterEqual(boiler.layer1_thickness_m, ideal.layer1_thickness_m)
+
+    def test_system_efficiency_rejects_percentage_input(self) -> None:
+        with self.assertRaises(ValueError):
+            optimize_single_layer(sample_params(system_efficiency=85.0))
 
     def test_single_and_double_layer_resistance_match_when_layer2_is_zero(self) -> None:
         r1 = total_resistance_single_layer(0.05, 0.057, 0.107, 1000.0, 12.0, 45.0, 0.04, 50.0)
@@ -110,6 +125,43 @@ class TestThermalEngine(unittest.TestCase):
         single = optimize_single_layer(params, max_thickness_mm=250)
         double = optimize_double_layer(params, max_layer_thickness_mm=250, step_mm=2)
         self.assertLessEqual(double.total_cost, single.total_cost + 1e-6)
+        self.assertGreaterEqual(double.recommended_layer1_commercial_mm, 0)
+        self.assertGreaterEqual(double.recommended_layer2_commercial_mm, 0)
+        self.assertIn("1. Katman:", double.commercial_recommendation_text)
+        self.assertIn("2. Katman:", double.commercial_recommendation_text)
+
+    def test_double_layer_respects_interface_temperature_constraint(self) -> None:
+        # 150 C boruda 1. katman Taş Yünü (650 C) + 2. katman ucuz/düşük k Kauçuk (105 C)
+        params = sample_params(
+            inner_temp_c=150.0,
+            outer_temp_c=20.0,
+            layer1_conductivity_w_mk=0.045,
+            layer1_unit_cost_per_m3=4000.0,
+            layer1_min_temp_c=-50.0,
+            layer1_max_temp_c=650.0,
+            layer2_conductivity_w_mk=0.030,
+            layer2_unit_cost_per_m3=2500.0,
+            layer2_min_temp_c=-50.0,
+            layer2_max_temp_c=105.0,
+        )
+        res = optimize_double_layer(params, max_layer_thickness_mm=200, step_mm=2)
+        self.assertGreater(res.layer1_thickness_m, 0.0)
+        self.assertIsNotNone(res.interface_temp_c)
+        if res.layer2_thickness_m > 0.0:
+            self.assertLessEqual(res.interface_temp_c or 999.0, 105.0)
+
+    def test_single_layer_rejects_material_exceeding_max_temp(self) -> None:
+        params = sample_params(
+            inner_temp_c=400.0,
+            outer_temp_c=20.0,
+            layer1_conductivity_w_mk=0.025,
+            layer1_unit_cost_per_m3=5200.0,
+            layer1_min_temp_c=-180.0,
+            layer1_max_temp_c=110.0,
+        )
+        res = optimize_single_layer(params)
+        self.assertEqual(res.layer1_thickness_m, 0.0)
+        self.assertTrue(any("sıcaklığına dayanmadığı" in w for w in res.warnings))
 
     def test_sensitivity_analysis_monotonic_thickness(self) -> None:
         rows = run_sensitivity_analysis(sample_params(discount_rate_percent=10.0))
@@ -127,6 +179,18 @@ class TestThermalEngine(unittest.TestCase):
         rockwool = next(m for m in INSULATION_MATERIALS if "Rockwool" in m.name)
         self.assertIsNotNone(pur.check_temperature_range(400.0, 20.0))
         self.assertIsNone(rockwool.check_temperature_range(150.0, 20.0))
+
+    def test_validation_rejects_invalid_diameters(self) -> None:
+        with self.assertRaises(ValueError):
+            optimize_single_layer(sample_params(inner_diameter_mm=120.0, outer_diameter_mm=100.0))
+
+    def test_validation_rejects_invalid_hours(self) -> None:
+        with self.assertRaises(ValueError):
+            optimize_single_layer(sample_params(annual_operating_hours=9000.0))
+
+    def test_validation_requires_second_layer_fields(self) -> None:
+        with self.assertRaises(ValueError):
+            optimize_double_layer(sample_params(layer2_conductivity_w_mk=None))
 
     def test_validation_rejects_below_absolute_zero_and_nan(self) -> None:
         with self.assertRaises(ValueError):

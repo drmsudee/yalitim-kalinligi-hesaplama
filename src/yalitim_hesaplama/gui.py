@@ -3,45 +3,13 @@
 from __future__ import annotations
 
 import csv
-import math
-import re
 import tkinter as tk
 from tkinter import filedialog, messagebox, ttk
 
 from .materials import DEFAULT_SCENARIO, INSULATION_MATERIALS
 from .models import OptimizationResult, PipeParameters, SensitivityRow
+from .parsing import parse_user_number
 from .thermal import optimize_double_layer, optimize_single_layer, run_sensitivity_analysis
-
-_THOUSANDS_DOT_RE = re.compile(r"^[+-]?[1-9]\d{0,2}(\.\d{3})+$")
-
-
-def parse_user_number(raw_text: str, field_name: str) -> float:
-    """Kullanıcı girdisini doğrular; binlik nokta (1.200) ve NaN/Inf girişlerini engeller."""
-    cleaned = raw_text.strip()
-    if cleaned == "":
-        raise ValueError(f"{field_name} boş bırakılamaz.")
-
-    if "." in cleaned and "," in cleaned:
-        raise ValueError(
-            f"{field_name} için binlik ayırıcı kullanmayınız. "
-            "Örneğin 1200 için '1200', ondalık için '12.5' veya '12,5' yazınız."
-        )
-
-    if _THOUSANDS_DOT_RE.match(cleaned):
-        raise ValueError(
-            f"{field_name} için '{cleaned}' binlik ayırıcı gibi görünüyor. "
-            "Lütfen binlik nokta kullanmadan yazınız (ör. 1200); ondalık ise virgül kullanınız (ör. 1,2)."
-        )
-
-    normalized = cleaned.replace(",", ".")
-    try:
-        value = float(normalized)
-    except ValueError as exc:
-        raise ValueError(f"{field_name} için geçerli bir sayı giriniz.") from exc
-
-    if not math.isfinite(value):
-        raise ValueError(f"{field_name} geçerli ve sonlu bir sayı olmalıdır.")
-    return value
 
 
 class CostCurveCanvas(tk.Canvas):
@@ -280,7 +248,7 @@ class YalitimProgrami:
 
     def __init__(self, root: tk.Tk) -> None:
         self.root = root
-        self.root.title("Optimum Yalıtım Kalınlığı Hesaplama Programı v2.1")
+        self.root.title("Optimum Yalıtım Kalınlığı Hesaplama Programı v2.2")
         self.root.geometry("1260x865")
         self.root.minsize(1100, 790)
         self.root.configure(bg="#f4f7fb")
@@ -339,7 +307,10 @@ class YalitimProgrami:
 
         tk.Label(
             ust_bar,
-            text="Silindirik boru sistemleri için NPV, verim/COP ve duyarlılık analizli yalıtım optimizasyonu",
+            text=(
+                "Silindirik boru sistemleri için bugünkü değer, verim/COP "
+                "ve duyarlılık analizli yalıtım optimizasyonu"
+            ),
             font=("Segoe UI", 9),
             bg="#102a43",
             fg="#bcccdc",
@@ -517,24 +488,20 @@ class YalitimProgrami:
         self.grafik.draw_placeholder()
         self.son_sonuc = None
 
-    def _malzeme_sicaklik_uyarilari(self, params: PipeParameters, ikinci_aktif: bool) -> list[str]:
-        uyarilar: list[str] = []
-        idx1 = self.malzeme1_combo.current()
-        if idx1 > 0:
-            msg = INSULATION_MATERIALS[idx1].check_temperature_range(params.inner_temp_c, params.outer_temp_c)
-            if msg:
-                uyarilar.append(f"1. Katman: {msg}")
-        if ikinci_aktif:
-            idx2 = self.malzeme2_combo.current()
-            if idx2 > 0:
-                msg = INSULATION_MATERIALS[idx2].check_temperature_range(params.inner_temp_c, params.outer_temp_c)
-                if msg:
-                    uyarilar.append(f"2. Katman: {msg}")
-        return uyarilar
+    def _secili_malzeme_limitleri(self, combo: ttk.Combobox) -> tuple[float | None, float | None, str | None]:
+        idx = combo.current()
+        if idx <= 0:
+            return None, None, None
+        mat = INSULATION_MATERIALS[idx]
+        return mat.min_temp_c, mat.max_temp_c, mat.name
 
     def hesapla(self) -> None:
         try:
             ikinci_aktif = self.ikinci_katman_kullan.get()
+            l1_min_t, l1_max_t, l1_name = self._secili_malzeme_limitleri(self.malzeme1_combo)
+            l2_min_t, l2_max_t, l2_name = (
+                self._secili_malzeme_limitleri(self.malzeme2_combo) if ikinci_aktif else (None, None, None)
+            )
             params = PipeParameters(
                 inner_diameter_mm=self.sayi_al("boru_ic_cap", "Boru iç çapı"),
                 outer_diameter_mm=self.sayi_al("boru_dis_cap", "Boru dış çapı"),
@@ -563,14 +530,17 @@ class YalitimProgrami:
                     if ikinci_aktif
                     else None
                 ),
+                layer1_min_temp_c=l1_min_t,
+                layer1_max_temp_c=l1_max_t,
+                layer2_min_temp_c=l2_min_t,
+                layer2_max_temp_c=l2_max_t,
             )
 
             sonuc = optimize_double_layer(params) if ikinci_aktif else optimize_single_layer(params)
             duyarlilik = run_sensitivity_analysis(params, double_layer=ikinci_aktif)
-            tum_uyarilar = list(sonuc.warnings) + self._malzeme_sicaklik_uyarilari(params, ikinci_aktif)
 
             self.son_sonuc = sonuc
-            self._sonuclari_yazdir(sonuc, duyarlilik, tum_uyarilar, ikinci_aktif, params)
+            self._sonuclari_yazdir(sonuc, duyarlilik, ikinci_aktif, params, l1_name, l2_name)
             self.grafik.plot(sonuc)
 
         except Exception as hata:
@@ -580,9 +550,10 @@ class YalitimProgrami:
         self,
         sonuc: OptimizationResult,
         duyarlilik: list[SensitivityRow],
-        uyarilar: list[str],
         cift_katman: bool,
         params: PipeParameters,
+        l1_name: str | None = None,
+        l2_name: str | None = None,
     ) -> None:
         self.sonuc_alani.delete("1.0", tk.END)
         mod_baslik = "İKİ KATMANLI OPTİMİZASYON SONUÇLARI" if cift_katman else "TEK KATMANLI OPTİMİZASYON SONUÇLARI"
@@ -597,21 +568,34 @@ class YalitimProgrami:
 
         t1_cm = sonuc.layer1_thickness_m * 100
         t1_mm = sonuc.layer1_thickness_m * 1000
+        l1_tag = f" ({l1_name})" if l1_name else ""
+        l2_tag = f" ({l2_name})" if l2_name else ""
+
         satirlar = [
             f"=== {mod_baslik} ===",
-            f"Optimum 1. katman kalınlığı  : {t1_cm:.2f} cm ({t1_mm:.0f} mm)",
+            f"Optimum 1. katman{l1_tag:<12}: {t1_cm:.2f} cm ({t1_mm:.0f} mm)",
         ]
         if cift_katman:
             t2_cm = sonuc.layer2_thickness_m * 100
             t2_mm = sonuc.layer2_thickness_m * 1000
             tot_cm = sonuc.total_thickness_m * 100
             tot_mm = sonuc.total_thickness_m * 1000
-            satirlar.append(f"Optimum 2. katman kalınlığı  : {t2_cm:.2f} cm ({t2_mm:.0f} mm)")
+            satirlar.append(f"Optimum 2. katman{l2_tag:<12}: {t2_cm:.2f} cm ({t2_mm:.0f} mm)")
             satirlar.append(f"Toplam teorik kalınlık       : {tot_cm:.2f} cm ({tot_mm:.0f} mm)")
+            ticari_metin = (
+                f"1. Katman{l1_tag}: {sonuc.recommended_layer1_commercial_mm} mm + "
+                f"2. Katman{l2_tag}: {sonuc.recommended_layer2_commercial_mm} mm"
+            )
+        else:
+            ticari_metin = sonuc.commercial_recommendation_text
 
+        satirlar.append(f"Önerilen ticari kalınlık     : {ticari_metin}")
+        if sonuc.interface_temp_c is not None:
+            satirlar.append(f"Katmanlar arası sıcaklık     : {sonuc.interface_temp_c:.1f} °C")
+        if sonuc.outer_surface_temp_c is not None:
+            satirlar.append(f"Dış yüzey sıcaklığı          : {sonuc.outer_surface_temp_c:.1f} °C")
         satirlar.extend(
             [
-                f"Önerilen ticari kalınlık     : {sonuc.commercial_recommendation_text}",
                 f"Kritik yalıtım yarıçapı      : {sonuc.critical_radius_m * 1000:.2f} mm",
                 "",
                 f"{isi_etiketi:<29}: {sonuc.heat_transfer_w:,.2f} W  "
@@ -619,14 +603,14 @@ class YalitimProgrami:
                 f"Yıllık enerji maliyeti       : {sonuc.annual_energy_cost:,.2f} TL/yıl  "
                 f"(η/COP={params.system_efficiency:g})",
                 f"Yıllık enerji tasarrufu      : {sonuc.annual_savings:,.2f} TL/yıl (%{sonuc.savings_percent:.1f})",
-                f"NPV Enerji ({sonuc.project_lifetime_years:g} yıl, PWF={sonuc.pwf:.2f}) : "
+                f"Enerji bugünkü değeri ({sonuc.project_lifetime_years:g}y, PWF={sonuc.pwf:.2f}): "
                 f"{sonuc.lifetime_energy_cost:,.2f} TL",
                 f"Yalıtım yatırım maliyeti*    : {sonuc.investment_cost:,.2f} TL",
-                f"Toplam NPV maliyeti          : {sonuc.total_cost:,.2f} TL",
+                f"Toplam maliyet (bugünkü değ.): {sonuc.total_cost:,.2f} TL",
                 f"Basit geri ödeme süresi*     : {geri_odeme}",
                 "",
                 "--- DUYARLILIK ANALİZİ (Enerji Fiyatı ±%20) ---",
-                f"{'Senaryo':<14} {'Fiyat (TL/kWh)':>14} {'Optimum':>10} {'Toplam NPV':>15} {'Geri Ödeme':>12}",
+                f"{'Senaryo':<14} {'Fiyat (TL/kWh)':>14} {'Optimum':>10} {'Toplam (BD)':>15} {'Geri Ödeme':>12}",
             ]
         )
 
@@ -637,10 +621,10 @@ class YalitimProgrami:
                 f"{row.total_cost:>12,.0f} TL {pb:>12}"
             )
 
-        if uyarilar:
+        if sonuc.warnings:
             satirlar.append("")
             satirlar.append("--- UYARILAR ---")
-            for u in uyarilar:
+            for u in sonuc.warnings:
                 satirlar.append(f"! {u}")
 
         satirlar.append("")
@@ -667,9 +651,9 @@ class YalitimProgrami:
             yazici.writerow(
                 [
                     "kalinlik_mm",
-                    "npv_enerji_maliyeti_tl",
+                    "enerji_bugunku_deger_tl",
                     "yatirim_maliyeti_tl",
-                    "toplam_npv_maliyet_tl",
+                    "toplam_maliyet_bugunku_deger_tl",
                 ]
             )
             for p in self.son_sonuc.cost_curve:
