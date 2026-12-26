@@ -1,6 +1,7 @@
 # Optimum Yalıtım Kalınlığı Hesaplama Programı
 
 <p align="center">
+  <a href="https://drmsudee.github.io/yalitim-kalinligi-hesaplama/">🌐 Canlı Web Demosu</a> •
   <a href="README.md">🇬🇧 English Documentation</a> •
   <a href="#özellikler">Özellikler</a> •
   <a href="#matematiksel-model">Matematiksel Model</a> •
@@ -9,6 +10,9 @@
 </p>
 
 <p align="center">
+  <a href="https://drmsudee.github.io/yalitim-kalinligi-hesaplama/">
+    <img src="https://img.shields.io/badge/Canl%C4%B1%20Demo-GitHub%20Pages-1f6feb?logo=githubpages&logoColor=white" alt="Canlı Demo">
+  </a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/Ba%C4%9F%C4%B1ml%C4%B1l%C4%B1k-S%C4%B1f%C4%B1r%20(Sadece%20Stdlib)-2ea44f" alt="Sıfır Bağımlılık">
   <img src="https://img.shields.io/badge/Lisans-MIT-blue.svg" alt="MIT Lisansı">
@@ -129,7 +133,12 @@ python -m unittest discover -s tests -v
 ```text
 yalitim-kalinligi-hesaplama/
 ├── .github/workflows/ci.yml        # Otomatik test ve ruff kod denetimi
-├── docs/screenshot.png             # Uygulama ekran görüntüsü
+├── docs/
+│   ├── index.html                  # GitHub Pages web hesaplayıcı
+│   ├── app.js                      # İnteraktif arayüz, grafik ve CSV aktarım
+│   ├── thermal.js                  # Tarayıcı tarafı ısıl ve ekonomik motor
+│   ├── styles.css                  # Duyarlı web stilleri
+│   └── screenshot.png              # Uygulama ekran görüntüsü
 ├── src/yalitim_hesaplama/
 │   ├── __init__.py                 # Paket arayüzü
 │   ├── __main__.py                 # `python -m yalitim_hesaplama` giriş noktası

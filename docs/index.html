@@ -1,0 +1,192 @@
+<!DOCTYPE html>
+<html lang="tr">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0" />
+  <title>Optimum Yalıtım Kalınlığı Hesaplama — Web Uygulaması</title>
+  <meta
+    name="description"
+    content="Silindirik boru sistemleri için bugünkü değer (PWF), verim/COP ve duyarlılık analizli optimum yalıtım kalınlığı hesaplama aracı."
+  />
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="topbar">
+    <div class="topbar-inner">
+      <div>
+        <h1 data-i18n="appTitle">Optimum Yalıtım Kalınlığı Hesaplama</h1>
+        <p data-i18n="appSubtitle">
+          Silindirik boru sistemleri için bugünkü değer (PWF), verim/COP ve duyarlılık analizli yalıtım optimizasyonu
+        </p>
+      </div>
+      <div class="topbar-actions">
+        <div class="lang-toggle" role="group" aria-label="Language">
+          <button type="button" class="lang-btn active" data-lang="tr">TR</button>
+          <button type="button" class="lang-btn" data-lang="en">EN</button>
+        </div>
+        <a
+          class="gh-link"
+          href="https://github.com/drmsudee/yalitim-kalinligi-hesaplama"
+          target="_blank"
+          rel="noopener noreferrer"
+        >
+          GitHub ↗
+        </a>
+      </div>
+    </div>
+  </header>
+
+  <main class="container">
+    <section aria-label="Inputs">
+      <div class="card">
+        <h2 class="card-title" data-i18n="pipeCardTitle">Boru ve Çevre Parametreleri</h2>
+        <div class="field-grid">
+          <label for="innerDiameterMm" data-i18n="innerDiameterMm">Boru iç çapı (mm):</label>
+          <input id="innerDiameterMm" type="text" inputmode="decimal" />
+
+          <label for="outerDiameterMm" data-i18n="outerDiameterMm">Boru dış çapı (mm):</label>
+          <input id="outerDiameterMm" type="text" inputmode="decimal" />
+
+          <label for="pipeLengthM" data-i18n="pipeLengthM">Boru uzunluğu (m):</label>
+          <input id="pipeLengthM" type="text" inputmode="decimal" />
+
+          <label for="innerTempC" data-i18n="innerTempC">İç akışkan sıcaklığı (°C):</label>
+          <input id="innerTempC" type="text" inputmode="decimal" />
+
+          <label for="outerTempC" data-i18n="outerTempC">Dış ortam sıcaklığı (°C):</label>
+          <input id="outerTempC" type="text" inputmode="decimal" />
+
+          <label for="innerConvection" data-i18n="innerConvection">İç taşınım katsayısı hᵢ (W/m²K):</label>
+          <input id="innerConvection" type="text" inputmode="decimal" />
+
+          <label for="outerConvection" data-i18n="outerConvection">Dış taşınım katsayısı hₒ (W/m²K):</label>
+          <input id="outerConvection" type="text" inputmode="decimal" />
+
+          <label for="pipeConductivity" data-i18n="pipeConductivity">Boru ısı iletkenliği k (W/mK):</label>
+          <input id="pipeConductivity" type="text" inputmode="decimal" />
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title" data-i18n="insCardTitle">Yalıtım ve Ekonomi Parametreleri</h2>
+        <div class="field-grid">
+          <label for="material1" data-i18n="material1">1. katman hazır malzeme:</label>
+          <select id="material1"></select>
+
+          <label for="layer1Conductivity" data-i18n="layer1Conductivity">1. katman ısı iletkenliği (W/mK):</label>
+          <input id="layer1Conductivity" type="text" inputmode="decimal" />
+
+          <label for="layer1UnitCost" data-i18n="layer1UnitCost">1. katman birim maliyeti (TL/m³):</label>
+          <input id="layer1UnitCost" type="text" inputmode="decimal" />
+
+          <label class="checkbox-row">
+            <input id="useSecondLayer" type="checkbox" />
+            <span data-i18n="useSecondLayer">Opsiyonel 2. yalıtım katmanı kullan</span>
+          </label>
+
+          <label for="material2" data-i18n="material2">2. katman hazır malzeme:</label>
+          <select id="material2" disabled></select>
+
+          <label for="layer2Conductivity" data-i18n="layer2Conductivity">2. katman ısı iletkenliği (W/mK):</label>
+          <input id="layer2Conductivity" type="text" inputmode="decimal" disabled />
+
+          <label for="layer2UnitCost" data-i18n="layer2UnitCost">2. katman birim maliyeti (TL/m³):</label>
+          <input id="layer2UnitCost" type="text" inputmode="decimal" disabled />
+
+          <label for="energyUnitPrice" data-i18n="energyUnitPrice">Enerji birim fiyatı (TL/kWh):</label>
+          <input id="energyUnitPrice" type="text" inputmode="decimal" />
+
+          <label for="annualOperatingHours" data-i18n="annualOperatingHours">Yıllık çalışma süresi (saat/yıl):</label>
+          <input id="annualOperatingHours" type="text" inputmode="decimal" />
+
+          <label for="projectLifetimeYears" data-i18n="projectLifetimeYears">Proje / yalıtım ömrü (yıl):</label>
+          <input id="projectLifetimeYears" type="text" inputmode="decimal" />
+
+          <label for="discountRatePercent" data-i18n="discountRatePercent">Reel iskonto oranı (%):</label>
+          <input id="discountRatePercent" type="text" inputmode="decimal" />
+
+          <label for="systemEfficiency" data-i18n="systemEfficiency">Sistem verimi (η) / COP:</label>
+          <input id="systemEfficiency" type="text" inputmode="decimal" />
+        </div>
+
+        <div class="button-bar">
+          <button type="button" id="btnCalc" class="btn btn-primary" data-i18n="btnCalc">HESAPLA</button>
+          <button type="button" id="btnExample" class="btn" data-i18n="btnExample">Örnek Senaryo</button>
+          <button type="button" id="btnCsv" class="btn" data-i18n="btnCsv">CSV Dışa Aktar</button>
+          <button type="button" id="btnClear" class="btn" data-i18n="btnClear">Temizle</button>
+        </div>
+
+        <div id="errorBanner" class="error-banner" role="alert"></div>
+      </div>
+    </section>
+
+    <section aria-label="Results">
+      <div class="kpi-grid">
+        <div class="kpi-card accent">
+          <div class="kpi-label" data-i18n="kpiOptimum">Optimum Kalınlık</div>
+          <div class="kpi-value" id="kpiOptimumVal">—</div>
+          <div class="kpi-sub" id="kpiOptimumSub">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiCommercial">Ticari Öneri</div>
+          <div class="kpi-value" id="kpiCommVal">—</div>
+          <div class="kpi-sub" id="kpiCommSub">—</div>
+        </div>
+        <div class="kpi-card savings">
+          <div class="kpi-label" data-i18n="kpiSavings">Yıllık Tasarruf</div>
+          <div class="kpi-value" id="kpiSavingsVal">—</div>
+          <div class="kpi-sub" id="kpiSavingsSub">—</div>
+        </div>
+        <div class="kpi-card">
+          <div class="kpi-label" data-i18n="kpiPayback">Geri Ödeme Süresi*</div>
+          <div class="kpi-value" id="kpiPaybackVal">—</div>
+          <div class="kpi-sub" id="kpiPaybackSub">—</div>
+        </div>
+      </div>
+
+      <div class="card">
+        <h2 class="card-title" id="chartTitle" data-i18n="chartCardTitle">Kalınlık – Maliyet Eğrisi</h2>
+        <div class="chart-wrap">
+          <canvas id="costChart"></canvas>
+          <div id="chartTooltip" class="chart-tooltip"></div>
+        </div>
+      </div>
+
+      <div class="card">
+        <div class="results-grid">
+          <div>
+            <h2 class="card-title" data-i18n="thermalDetailsTitle">Isıl ve Ekonomik Detaylar</h2>
+            <ul class="detail-list" id="detailList"></ul>
+          </div>
+          <div>
+            <h2 class="card-title" data-i18n="sensTitle">Duyarlılık Analizi (±%20)</h2>
+            <table class="sens-table">
+              <thead>
+                <tr>
+                  <th data-i18n="colScenario">Senaryo</th>
+                  <th data-i18n="colPrice">TL/kWh</th>
+                  <th data-i18n="colOpt">Optimum</th>
+                  <th data-i18n="colTotal">Toplam (BD)</th>
+                  <th data-i18n="colPayback">Geri Ödeme</th>
+                </tr>
+              </thead>
+              <tbody id="sensBody"></tbody>
+            </table>
+          </div>
+        </div>
+
+        <div id="warningsBox" class="warnings-box">
+          <strong data-i18n="warningsTitle">Uyarılar</strong>
+          <ul id="warningsList"></ul>
+        </div>
+
+        <p class="footnote" data-i18n="footnote">
+          * Yatırım maliyeti yalnızca yalıtım malzemesi hacmini kapsar (işçilik ve kaplama hariçtir). Tüm hesaplamalar tarayıcınızda yerel olarak yapılır.
+        </p>
+      </div>
+    </section>
+  </main>
+
+  <script type="module" src="app.js"></script>
+</body>
+</html>

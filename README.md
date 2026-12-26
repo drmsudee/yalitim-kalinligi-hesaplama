@@ -1,6 +1,7 @@
 # Optimum Pipe Insulation Thickness Calculator
 
 <p align="center">
+  <a href="https://drmsudee.github.io/yalitim-kalinligi-hesaplama/">🌐 Live Web Demo</a> •
   <a href="README.tr.md">🇹🇷 Türkçe Dokümantasyon</a> •
   <a href="#features">Features</a> •
   <a href="#mathematical-model">Mathematical Model</a> •
@@ -9,6 +10,9 @@
 </p>
 
 <p align="center">
+  <a href="https://drmsudee.github.io/yalitim-kalinligi-hesaplama/">
+    <img src="https://img.shields.io/badge/Live%20Demo-GitHub%20Pages-1f6feb?logo=githubpages&logoColor=white" alt="Live Demo">
+  </a>
   <img src="https://img.shields.io/badge/Python-3.10%2B-3776AB?logo=python&logoColor=white" alt="Python 3.10+">
   <img src="https://img.shields.io/badge/Dependencies-Zero%20(Stdlib%20Only)-2ea44f" alt="Zero Dependencies">
   <img src="https://img.shields.io/badge/License-MIT-blue.svg" alt="MIT License">
@@ -129,7 +133,12 @@ python -m unittest discover -s tests -v
 ```text
 yalitim-kalinligi-hesaplama/
 ├── .github/workflows/ci.yml        # Automated tests & ruff linting
-├── docs/screenshot.png             # Desktop UI screenshot
+├── docs/
+│   ├── index.html                  # GitHub Pages web calculator
+│   ├── app.js                      # Interactive UI, chart & CSV export
+│   ├── thermal.js                  # Browser-side thermal & economic engine
+│   ├── styles.css                  # Responsive web styles
+│   └── screenshot.png              # Desktop UI screenshot
 ├── src/yalitim_hesaplama/
 │   ├── __init__.py                 # Public package API
 │   ├── __main__.py                 # `python -m yalitim_hesaplama` entry point
