@@ -1,0 +1,42 @@
+"""Yaygın yalıtım malzemeleri ve hazır örnek senaryo tanımları."""
+
+from __future__ import annotations
+
+from dataclasses import dataclass
+
+
+@dataclass(frozen=True)
+class InsulationMaterial:
+    """Hazır yalıtım malzemesi özellikleri."""
+
+    name: str
+    conductivity_w_mk: float
+    typical_cost_tl_per_m3: float
+
+
+INSULATION_MATERIALS: tuple[InsulationMaterial, ...] = (
+    InsulationMaterial("Özel Değer (Manuel)", 0.0, 0.0),
+    InsulationMaterial("Taş Yünü (Rockwool)", 0.040, 3500.0),
+    InsulationMaterial("Cam Yünü (Glass Wool)", 0.038, 2800.0),
+    InsulationMaterial("Poliüretan Köpük (PUR)", 0.025, 5200.0),
+    InsulationMaterial("Elastomerik Kauçuk", 0.036, 4600.0),
+    InsulationMaterial("Kalsiyum Silikat", 0.055, 6500.0),
+)
+
+DEFAULT_SCENARIO: dict[str, str] = {
+    "boru_ic_cap": "100",
+    "boru_dis_cap": "114.3",
+    "boru_uzunlugu": "50",
+    "ic_sicaklik": "150",
+    "dis_sicaklik": "20",
+    "ic_tasinim_katsayisi": "1200",
+    "dis_tasinim_katsayisi": "12",
+    "boru_isi_iletkenligi": "45",
+    "birinci_katman_isi_iletkenligi": "0.040",
+    "birinci_katman_maliyeti": "3500",
+    "ikinci_katman_isi_iletkenligi": "0.036",
+    "ikinci_katman_maliyeti": "4600",
+    "enerji_fiyati": "3.20",
+    "yillik_calisma_suresi": "6000",
+    "proje_omru": "5",
+}

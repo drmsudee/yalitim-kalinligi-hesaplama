@@ -1,0 +1,52 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "yalitim-kalinligi-hesaplama"
+version = "2.0.0"
+description = "Cylindrical pipe optimum thermal insulation thickness calculator and cost optimizer."
+readme = "README.md"
+license = { text = "MIT" }
+requires-python = ">=3.10"
+authors = [
+    { name = "Sude Durmuş" }
+]
+keywords = [
+    "heat-transfer",
+    "thermal-insulation",
+    "optimization",
+    "mechanical-engineering",
+    "tkinter",
+]
+classifiers = [
+    "Development Status :: 4 - Beta",
+    "Intended Audience :: Science/Research",
+    "Intended Audience :: Education",
+    "License :: OSI Approved :: MIT License",
+    "Operating System :: OS Independent",
+    "Programming Language :: Python :: 3",
+    "Programming Language :: Python :: 3.10",
+    "Programming Language :: Python :: 3.11",
+    "Programming Language :: Python :: 3.12",
+    "Programming Language :: Python :: 3.13",
+    "Topic :: Scientific/Engineering :: Physics",
+]
+
+[project.urls]
+Homepage = "https://github.com/drmsudee/yalitim-kalinligi-hesaplama"
+Repository = "https://github.com/drmsudee/yalitim-kalinligi-hesaplama"
+Issues = "https://github.com/drmsudee/yalitim-kalinligi-hesaplama/issues"
+
+[project.scripts]
+yalitim-hesapla = "yalitim_hesaplama.gui:run_app"
+
+[tool.setuptools.packages.find]
+where = ["src"]
+
+[tool.ruff]
+line-length = 120
+target-version = "py310"
+
+[tool.ruff.lint]
+select = ["E", "F", "I", "UP", "B"]
